@@ -356,6 +356,251 @@ const MODULE_PLANS = {
       ],
     },
   ],
+  COSMETICS: [
+    {
+      id: 'cosmetics_starter',
+      name: 'Cosmetics Single Outlet',
+      urdu: 'کاسمیٹکس سنگل شاپ پیکج',
+      tagline: 'Cosmetics shop, makeup kiosk, or neighborhood beauty counter',
+      monthlyPrice: 1800,
+      yearlyPrice: 18000,
+      badge: 'Starter',
+      limits: { maxProducts: 800, maxKhataCustomers: 500 },
+      features: [
+        { text: 'Shade & Color Variant Matrix (Foundations, Lipsticks, Powders)', included: true },
+        { text: 'Volume & ML Packaging Tracking', included: true },
+        { text: 'Barcode / SKU Scanning for Quick Checkout', included: true },
+        { text: 'Customer Khata Udhar Book with Balances', included: true },
+        { text: 'WhatsApp Digital Receipt with Shade Names', included: true },
+        { text: 'Tester & Sampler Stock Tracking', included: false },
+        { text: 'Batch & Expiry Date Management', included: false },
+      ],
+    },
+    {
+      id: 'cosmetics_pro',
+      name: 'Cosmetics & Beauty Pro',
+      urdu: 'کاسمیٹکس اینڈ بیوٹی پرو',
+      tagline: 'Multi-brand cosmetics store, skincare outlet, or salon retail counter',
+      monthlyPrice: 3400,
+      yearlyPrice: 34000,
+      badge: 'Most Popular',
+      popular: true,
+      limits: { maxProducts: 4000, maxKhataCustomers: 10000 },
+      features: [
+        { text: 'Full Shade Matrix with Swatches & Color Codes', included: true },
+        { text: 'Tester & Demonstration Item Depletion Auditor', included: true },
+        { text: 'Batch Number & Expiry Date Alert Warning System', included: true },
+        { text: 'Brand Category Segregation (Maybelline, Medora, L\'Oreal)', included: true },
+        { text: 'Universal Sales Return & Shade Exchange Management', included: true },
+        { text: 'Day-End Cash Drawer (Sham ka Hisaab)', included: true },
+        { text: 'WhatsApp Promotional Beauty Cards & Khata Reminders', included: true },
+      ],
+    },
+    {
+      id: 'cosmetics_enterprise',
+      name: 'Cosmetics Mart & Multi-Branch',
+      urdu: 'کاسمیٹکس مارٹ ملٹی برانچ',
+      tagline: 'Cosmetics importers, distributor chains & multi-counter beauty stores',
+      monthlyPrice: 6000,
+      yearlyPrice: 60000,
+      badge: 'Enterprise',
+      limits: { maxProducts: 999999, maxKhataCustomers: 999999 },
+      features: [
+        { text: 'Unlimited Makeup, Skincare & Beauty Inventory', included: true },
+        { text: 'Central Brand & Supplier Master Ledger', included: true },
+        { text: 'Multi-Branch Master Inventory & Stock Transfers', included: true },
+        { text: 'Automated Expiry & Obsolete Shade Clearance Auditor', included: true },
+        { text: 'Full Shop Backup & Automated Daily Cloud Reports', included: true },
+        { text: 'VIP Dedicated 24/7 Super Admin Support Hotline', included: true },
+      ],
+    },
+  ],
+  RESTAURANT_CAFE: [
+    {
+      id: 'restaurant_starter',
+      name: 'Cafe & Chai Kiosk',
+      urdu: 'کیفے و چائے ڈھابہ پیکج',
+      tagline: 'Chai cafe, small tea stall, juice corner, or bakery counter',
+      monthlyPrice: 2200,
+      yearlyPrice: 22000,
+      badge: 'Starter',
+      limits: { maxProducts: 500, maxKhataCustomers: 500 },
+      features: [
+        { text: 'Dine-In, Takeaway & Quick Counter Billing', included: true },
+        { text: 'Max 500 Food, Beverage & Tea Menu Items', included: true },
+        { text: 'Table & Token Number Tagging', included: true },
+        { text: '80mm Fast Thermal Kitchen Order Slip (KOT)', included: true },
+        { text: 'Customer Khata Udhar Book with WhatsApp Reminders', included: true },
+        { text: 'Multi-Variant Portion Sizes (Regular, Half, Full)', included: false },
+        { text: 'Recipe & Ingredient Depletion Audit', included: false },
+        { text: 'Multi-Kitchen Printer Dispatch', included: false },
+      ],
+    },
+    {
+      id: 'restaurant_pro',
+      name: 'Restaurant & Fast Food Pro',
+      urdu: 'فاسٹ فوڈ و ریسٹورنٹ پرو',
+      tagline: 'Dine-in restaurants, fast food joints, pizza houses & karahi spots',
+      monthlyPrice: 4200,
+      yearlyPrice: 42000,
+      badge: 'Most Popular',
+      popular: true,
+      limits: { maxProducts: 2500, maxKhataCustomers: 10000 },
+      features: [
+        { text: 'Dine-In Table Management + Takeaway & Rider Delivery', included: true },
+        { text: 'Portion Sizes (Regular, Medium, Large, Half, Full)', included: true },
+        { text: 'Food Modifiers & Add-ons (Extra Cheese, Spicy, Add Dip)', included: true },
+        { text: 'Special Kitchen Cooking Notes (Kam Namak, Spicy)', included: true },
+        { text: 'High-Speed 80mm Cashier Bill & Kitchen KOT Print', included: true },
+        { text: 'Day-End Cash Drawer (Sham ka Hisaab)', included: true },
+        { text: 'WhatsApp Digital Food Bill with Table & Token', included: true },
+        { text: 'Multi-Kitchen Printer Dispatch', included: false },
+      ],
+    },
+    {
+      id: 'restaurant_enterprise',
+      name: 'Food Chain & Multi-Branch',
+      urdu: 'فوڈ چین و ملٹی برانچ',
+      tagline: 'Restaurant chains, food court multi-brands & franchise networks',
+      monthlyPrice: 7500,
+      yearlyPrice: 75000,
+      badge: 'Enterprise',
+      limits: { maxProducts: 999999, maxKhataCustomers: 999999 },
+      features: [
+        { text: 'Unlimited Food & Drink Menu Items', included: true },
+        { text: 'Central Commissary & Master Recipe Costing', included: true },
+        { text: 'Multi-Counter & Multi-Branch Kitchen Dispatch', included: true },
+        { text: 'Daily Food Cost Margin & Wastage Auditor', included: true },
+        { text: 'Full Store Backup & Automated Nightly Revenue Sync', included: true },
+        { text: 'VIP Dedicated 24/7 Super Admin Support Hotline', included: true },
+      ],
+    },
+  ],
+  PHARMACY: [
+    {
+      id: 'pharmacy_starter',
+      name: 'Pharmacy Single Counter',
+      urdu: 'سنگل کاؤنٹر میڈیکل سٹور',
+      tagline: 'Retail chemist, dispensary, clinic medicine counter, or homeopathic store',
+      monthlyPrice: 2500,
+      yearlyPrice: 25000,
+      badge: 'Starter',
+      limits: { maxProducts: 2000, maxKhataCustomers: 1000 },
+      features: [
+        { text: 'Single POS Cashier Counter & Fast Medicine Search', included: true },
+        { text: 'Max 2,000 Medicine SKUs with Formula & Strength Tagging', included: true },
+        { text: 'Batch Number & Expiry Date on Bills', included: true },
+        { text: '80mm Thermal Receipt with Patient & Doctor Header', included: true },
+        { text: 'Customer Khata Udhar Book with WhatsApp Reminders', included: true },
+        { text: 'Visual 30-Day Near-Expiry Early Warning Alert', included: true },
+        { text: 'Multi-Batch Depletion & Automated FIFO', included: false },
+        { text: 'Narcotics & Controlled Drug Compliance Register', included: false },
+      ],
+    },
+    {
+      id: 'pharmacy_pro',
+      name: 'Pharmacy & Medical Store Pro',
+      urdu: 'میڈیکل سٹور و فارمیسی پرو',
+      tagline: 'High-volume community pharmacies, surgical stores & hospital retail outlets',
+      monthlyPrice: 4800,
+      yearlyPrice: 48000,
+      badge: 'Most Popular',
+      popular: true,
+      limits: { maxProducts: 10000, maxKhataCustomers: 15000 },
+      features: [
+        { text: 'Multi-Counter Fast POS Dispensing with Barcode & Formula', included: true },
+        { text: 'Up to 10,000 Medicines, Syrups, Drops & Surgical Items', included: true },
+        { text: 'Interactive Near-Expiry (30 & 60 Days) & Expired Stock Alerts', included: true },
+        { text: 'Batch-Specific Stock Tracking with Split Pack / Strip Dispensing', included: true },
+        { text: 'Universal Medicine Sales Return with Instant Stock Restore', included: true },
+        { text: 'Day-End Cash Drawer (Sham ka Hisaab)', included: true },
+        { text: 'WhatsApp Digital Medicine Bill with Batch & Expiry', included: true },
+        { text: 'Central Distributor & Supplier Purchase Ledger', included: true },
+      ],
+    },
+    {
+      id: 'pharmacy_enterprise',
+      name: 'Pharmacy Chain & Hospital Dispensary',
+      urdu: 'ہسپتال ڈسپنسری و فارمیسی چین',
+      tagline: 'Pharmacy networks, 24/7 hospital pharmacies & wholesale distributors',
+      monthlyPrice: 8500,
+      yearlyPrice: 85000,
+      badge: 'Enterprise',
+      limits: { maxProducts: 999999, maxKhataCustomers: 999999 },
+      features: [
+        { text: 'Unlimited Medicine SKUs & Infinite Patient Khata Ledgers', included: true },
+        { text: 'Multi-Branch Inventory Synchronization & Stock Transfers', included: true },
+        { text: 'Automated Drug Regulatory (DRAP) Batch Audit Logs', included: true },
+        { text: 'Narcotics & Schedule G Controlled Drug Registers', included: true },
+        { text: 'Automated Distributor Reorder Sheets based on Minimum Stock', included: true },
+        { text: 'Role-Based Staff Access (Chief Pharmacist, Dispenser, Cashier)', included: true },
+        { text: 'Full Database Auto-Backup & Daily Cloud Financial Audits', included: true },
+        { text: 'VIP Dedicated 24/7 Super Admin Support Hotline', included: true },
+      ],
+    },
+  ],
+  WHOLESALE: [
+    {
+      id: 'wholesale_starter',
+      name: 'Wholesale Agency Starter',
+      urdu: 'سنگل ڈسٹری بیوشن ایجنسی',
+      tagline: 'Wholesale traders, single agency distributors & Mandi commission agents',
+      monthlyPrice: 2800,
+      yearlyPrice: 28000,
+      badge: 'Starter',
+      limits: { maxProducts: 2000, maxKhataCustomers: 500 },
+      features: [
+        { text: 'Master Carton & Piece Price Breakdown', included: true },
+        { text: 'B2B Party Khata & Dealer Ledger with Previous Balances', included: true },
+        { text: '80mm Thermal & A4 Wholesale Tax/Non-Tax Invoicing', included: true },
+        { text: 'Max 2,000 Wholesale SKUs & FMCG Master Cartons', included: true },
+        { text: 'Dealer Credit Limit Warnings & Risk Guard', included: true },
+        { text: 'WhatsApp Digital Invoices with Outstanding Balance', included: true },
+        { text: 'Transport Cargo & Bilty / Gate Pass Tracking', included: false },
+        { text: 'Multi-Van / Route Delivery Order Dispatcher', included: false },
+      ],
+    },
+    {
+      id: 'wholesale_pro',
+      name: 'Wholesale & Distribution Pro',
+      urdu: 'ہول سیل اینڈ ڈسٹری بیوشن پرو',
+      tagline: 'High-volume FMCG distributors, authorized beverage dealers & wholesale agencies',
+      monthlyPrice: 5200,
+      yearlyPrice: 52000,
+      badge: 'Most Popular',
+      popular: true,
+      limits: { maxProducts: 10000, maxKhataCustomers: 10000 },
+      features: [
+        { text: 'Dual Pricing Engine (Wholesale Party Rate vs Retail Rate Toggle)', included: true },
+        { text: 'Carton / Pack / Piece Multiplier & Fractional Unit Math', included: true },
+        { text: 'B2B Party Running Ledger: Previous + Current - Paid = Net Due', included: true },
+        { text: 'Cargo, Bilty # & Goods Transport Dispatch Tracking', included: true },
+        { text: 'Party Credit Limit Enforcement with Override Controls', included: true },
+        { text: 'Route & Area Delivery Sheets (e.g. Mandi, GT Road, Saddar)', included: true },
+        { text: 'Universal Sales Return for Cartons & Broken Packs', included: true },
+        { text: 'Central C&F Company Purchase & Payables Ledger', included: true },
+      ],
+    },
+    {
+      id: 'wholesale_enterprise',
+      name: 'Mega C&F & Distribution Network',
+      urdu: 'سی اینڈ ایف نیٹ ورک و میگا ڈسٹری بیوٹر',
+      tagline: 'Multi-depot C&F agencies, corporate FMCG chains & national distributors',
+      monthlyPrice: 8900,
+      yearlyPrice: 89000,
+      badge: 'Enterprise',
+      limits: { maxProducts: 999999, maxKhataCustomers: 999999 },
+      features: [
+        { text: 'Unlimited FMCG Master Cartons & Dealer Khatas', included: true },
+        { text: 'Multi-Warehouse & Van Delivery Sales Order Booking', included: true },
+        { text: 'Automated Transport Gate Pass & Bilty Dispatch Generator', included: true },
+        { text: 'Principal Brand Target & Secondary Sales Target Audit', included: true },
+        { text: 'Multi-User Role Permissions (Dispatcher, Booking Agent, Cashier)', included: true },
+        { text: 'Full Enterprise Database Auto-Backup & Nightly Cloud Sync', included: true },
+        { text: 'VIP Dedicated 24/7 Super Admin Support Hotline', included: true },
+      ],
+    },
+  ],
 };
 
 const getPlanLimits = (planId, businessType = 'GENERAL_STORE') => {
@@ -365,16 +610,26 @@ const getPlanLimits = (planId, businessType = 'GENERAL_STORE') => {
   if (SUBSCRIPTION_PLANS[normalized]) return SUBSCRIPTION_PLANS[normalized].limits;
 
   // Search module plans
-  const bType = (businessType || 'GENERAL_STORE').toUpperCase();
+  let bType = (businessType || 'GENERAL_STORE').toUpperCase();
+  if (bType === 'SUPERMARKET' || bType === 'KIRYANA') bType = 'GENERAL_STORE';
   const list = MODULE_PLANS[bType] || MODULE_PLANS.GENERAL_STORE;
-  const match = list.find((p) => p.id === planId);
+  let match = list.find((p) => p.id === planId);
+
+  if (!match) {
+    for (const group of Object.values(MODULE_PLANS)) {
+      match = group.find((p) => p.id === planId);
+      if (match) break;
+    }
+  }
+
   if (match) return match.limits;
 
   return SUBSCRIPTION_PLANS.trial.limits;
 };
 
 const getModulePlans = (businessType = 'GENERAL_STORE') => {
-  const bType = (businessType || 'GENERAL_STORE').toUpperCase();
+  let bType = (businessType || 'GENERAL_STORE').toUpperCase();
+  if (bType === 'SUPERMARKET' || bType === 'KIRYANA') bType = 'GENERAL_STORE';
   return MODULE_PLANS[bType] || MODULE_PLANS.GENERAL_STORE;
 };
 

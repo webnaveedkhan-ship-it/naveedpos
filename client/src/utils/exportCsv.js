@@ -15,7 +15,7 @@ export const escapeCsvValue = (value) => {
 };
 
 export const exportDetailedSalesReportCsv = ({
-  storeName = 'Al-Madina Super Store',
+  storeName = 'My Store',
   period = 'daily',
   periodLabel = 'Today',
   dateRangeStr = '',

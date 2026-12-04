@@ -1,5 +1,6 @@
 const User = require('../models/User');
 const bcrypt = require('bcryptjs');
+const mongoose = require('mongoose');
 const memoryStore = require('../config/memoryStore');
 
 const getUsers = async (req, res, next) => {
@@ -48,6 +49,8 @@ const createUser = async (req, res, next) => {
         phone: phone || '',
         status,
         isActive: status === 'active',
+        isApproved: true,
+        accessAllowed: status === 'active',
         createdAt: new Date(),
         matchPassword: async function (p) {
           return bcrypt.compare(p, this.password);
@@ -73,6 +76,8 @@ const createUser = async (req, res, next) => {
       phone: phone || '',
       status,
       isActive: status === 'active',
+      isApproved: true,
+      accessAllowed: status === 'active',
     });
 
     const userResponse = user.toObject();
@@ -157,9 +162,61 @@ const deleteUser = async (req, res, next) => {
   }
 };
 
+const resetStaffPassword = async (req, res, next) => {
+  try {
+    const rawPassword = req.body.password || req.body.newPassword;
+    const password = (rawPassword || '').trim();
+    const tenantId = req.user.tenantId;
+
+    if (!password || password.length < 6) {
+      return res.status(400).json({ success: false, message: 'Password must be at least 6 characters in length' });
+    }
+
+    const isMemory = global.useMemoryStore || !mongoose.connection?.readyState;
+
+    if (isMemory) {
+      const user = memoryStore.users.find(
+        (u) => (u._id === req.params.id || u.id === req.params.id) && (!tenantId || u.tenantId === tenantId)
+      );
+      if (!user) return res.status(404).json({ success: false, message: 'Staff member not found' });
+      user.password = await bcrypt.hash(password, 10);
+      user.matchPassword = async function (p) {
+        return bcrypt.compare(p, this.password);
+      };
+      return res.status(200).json({
+        success: true,
+        message: `Password reset successfully for staff member "${user.name}"`,
+        email: user.email,
+        name: user.name,
+      });
+    }
+
+    const query = tenantId ? { _id: req.params.id, tenantId } : { _id: req.params.id };
+    const user = await User.findOne(query);
+    if (!user) return res.status(404).json({ success: false, message: 'Staff member not found' });
+
+    user.password = password;
+    await user.save();
+
+    res.status(200).json({
+      success: true,
+      message: `Password reset successfully for staff member "${user.name}"`,
+      email: user.email,
+      name: user.name,
+    });
+  } catch (error) {
+    if (typeof next === 'function') {
+      next(error);
+    } else {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+};
+
 module.exports = {
   getUsers,
   createUser,
   updateUser,
+  resetStaffPassword,
   deleteUser,
 };

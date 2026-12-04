@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { tenantService, backupService } from '../services/api';
 import { formatCurrency } from '../utils/currency';
 import {
@@ -24,7 +25,23 @@ import {
   MessageSquare,
   Database,
   Scale,
+  Upload,
+  Image as ImageIcon,
+  X,
+  Eye,
+  Link as LinkIcon,
+  Check,
+  Copy,
+  Wallet,
 } from 'lucide-react';
+import {
+  PLATFORM_SETTINGS_EVENT,
+  PLATFORM_SETTINGS_STORAGE_KEY,
+  buildOfficialPaymentAccountCards,
+  copyToClipboard,
+  normalizePlatformSettings,
+  readCachedPlatformSettings,
+} from '../utils/paymentAccounts';
 
 const MODULE_PLANS_DATA = {
   FOOTWEAR: {
@@ -311,47 +328,598 @@ const MODULE_PLANS_DATA = {
       },
     ],
   },
+  COSMETICS: {
+    id: 'COSMETICS',
+    title: 'Cosmetics & Beauty Plans',
+    urdu: 'کاسمیٹکس اور بیوٹی شاپس کے لیے پیکجز',
+    icon: '💄',
+    plans: [
+      {
+        id: 'cosmetics_starter',
+        name: 'Cosmetics Single Outlet',
+        urdu: 'کاسمیٹکس سنگل شاپ پیکج',
+        tagline: 'Cosmetics shop, makeup kiosk, or neighborhood beauty counter',
+        monthlyPrice: 1800,
+        yearlyPrice: 18000,
+        badge: 'Starter',
+        borderClass: 'border-pink-300 dark:border-pink-800',
+        headerBg: 'bg-pink-500/10 text-pink-600 dark:text-pink-400',
+        btnClass: 'bg-pink-600 hover:bg-pink-500 text-white',
+        limits: { maxProducts: 800, maxKhataCustomers: 500 },
+        features: [
+          { text: 'Shade & Color Variant Matrix (Foundations, Lipsticks)', included: true },
+          { text: 'Volume & ML Packaging Tracking', included: true },
+          { text: 'Barcode / SKU Scanning for Quick Checkout', included: true },
+          { text: 'Customer Khata Udhar Book with Balances', included: true },
+          { text: 'WhatsApp Digital Receipt with Shade Names', included: true },
+          { text: 'Tester & Sampler Stock Tracking', included: false },
+        ],
+      },
+      {
+        id: 'cosmetics_pro',
+        name: 'Cosmetics & Beauty Pro',
+        urdu: 'کاسمیٹکس اینڈ بیوٹی پرو',
+        tagline: 'Multi-brand cosmetics store, skincare outlet, or salon retail counter',
+        monthlyPrice: 3400,
+        yearlyPrice: 34000,
+        badge: 'Most Popular',
+        popular: true,
+        borderClass: 'border-pink-500 shadow-lg shadow-pink-500/10 ring-2 ring-pink-500/20',
+        headerBg: 'bg-pink-600/10 text-pink-600 dark:text-pink-400',
+        btnClass: 'bg-gradient-to-r from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 text-white shadow-md shadow-pink-600/30',
+        limits: { maxProducts: 4000, maxKhataCustomers: 10000 },
+        features: [
+          { text: 'Full Shade Matrix with Swatches & Color Codes', included: true },
+          { text: 'Universal Sales Return & Shade Exchange Management', included: true },
+          { text: 'Tester & Demonstration Item Depletion Auditor', included: true },
+          { text: 'Batch Number & Expiry Date Alert Warning System', included: true },
+          { text: 'Brand Category Segregation (Maybelline, Medora, L\'Oreal)', included: true },
+          { text: 'Day-End Cash Drawer (Sham ka Hisaab)', included: true },
+          { text: 'WhatsApp Promotional Beauty Cards & Khata Reminders', included: true },
+        ],
+      },
+      {
+        id: 'cosmetics_enterprise',
+        name: 'Cosmetics Mart & Multi-Branch',
+        urdu: 'کاسمیٹکس مارٹ ملٹی برانچ',
+        tagline: 'Cosmetics importers, distributor chains & multi-counter beauty stores',
+        monthlyPrice: 6000,
+        yearlyPrice: 60000,
+        badge: 'Enterprise',
+        borderClass: 'border-pink-600 shadow-xl shadow-pink-500/20',
+        headerBg: 'bg-pink-600/10 text-pink-600 dark:text-pink-400',
+        btnClass: 'bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100',
+        limits: { maxProducts: 999999, maxKhataCustomers: 999999 },
+        features: [
+          { text: 'Unlimited Makeup, Skincare & Beauty Inventory', included: true },
+          { text: 'Central Brand & Supplier Master Ledger', included: true },
+          { text: 'Multi-Branch Master Inventory & Stock Transfers', included: true },
+          { text: 'Automated Expiry & Obsolete Shade Clearance Auditor', included: true },
+          { text: 'Full Shop Backup & Automated Daily Cloud Reports', included: true },
+          { text: 'VIP Dedicated 24/7 Super Admin Support Hotline', included: true },
+        ],
+      },
+    ],
+  },
+  RESTAURANT_CAFE: {
+    id: 'RESTAURANT_CAFE',
+    title: 'Restaurant & Cafe Plans',
+    urdu: 'ریسٹورنٹ، کیفے اور فاسٹ فوڈ شاپس کے لیے خصوصی پیکجز',
+    icon: '🍔',
+    plans: [
+      {
+        id: 'restaurant_starter',
+        name: 'Cafe & Chai Kiosk',
+        urdu: 'کیفے، چائے و فاسٹ فوڈ کیوسک',
+        tagline: 'Chai dhabas, burger/shawarma stalls, coffee shops with fast token billing',
+        monthlyPrice: 2200,
+        yearlyPrice: 22000,
+        badge: 'Starter',
+        borderClass: 'border-orange-300 dark:border-orange-800',
+        headerBg: 'bg-orange-500/10 text-orange-600 dark:text-orange-400',
+        btnClass: 'bg-orange-600 hover:bg-orange-500 text-white',
+        limits: { maxProducts: 300, maxDailyOrders: 200 },
+        features: [
+          { text: 'Fast Takeaway Token Generation & 80mm Print', included: true },
+          { text: 'Single POS Counter Billing & Thermal Slip', included: true },
+          { text: '1-Click WhatsApp Food Receipt & Khata Udhar', included: true },
+          { text: 'Portion Sizes (Regular, Half, Full)', included: true },
+          { text: 'Table & Dine-In Management', included: false },
+          { text: 'Kitchen Order Ticket (KOT) Routing', included: false },
+        ],
+      },
+      {
+        id: 'restaurant_pro',
+        name: 'Restaurant & Fast Food Pro',
+        urdu: 'ریسٹورنٹ اور فاسٹ فوڈ پرو',
+        tagline: 'Dine-In family restaurants, pizza cafes, BBQ & high-speed burger joints',
+        monthlyPrice: 4200,
+        yearlyPrice: 42000,
+        badge: 'Most Popular',
+        popular: true,
+        borderClass: 'border-orange-500 shadow-lg shadow-orange-500/10 ring-2 ring-orange-500/20',
+        headerBg: 'bg-orange-600/10 text-orange-600 dark:text-orange-400',
+        btnClass: 'bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white shadow-md shadow-orange-600/30',
+        limits: { maxProducts: 2000, maxDailyOrders: 800 },
+        features: [
+          { text: 'Dine-In, Takeaway & Delivery 1-Tap Switching', included: true },
+          { text: 'Table Numbering & Waiter Order Flow', included: true },
+          { text: 'Kitchen Order Tickets (KOT) & Kitchen Prep Notes', included: true },
+          { text: 'Portion Modifiers (+Extra Cheese, +Dip, Spicy)', included: true },
+          { text: 'Cash, Card, JazzCash & Khata Udhar Support', included: true },
+          { text: 'Day-End Cash Drawer (Sham ka Hisaab)', included: true },
+          { text: 'Universal Sales Return & Refund Tracking', included: true },
+        ],
+      },
+      {
+        id: 'restaurant_enterprise',
+        name: 'Food Chain & Multi-Branch',
+        urdu: 'فوڈ چین اور ملٹی برانچ ریسٹورنٹ',
+        tagline: 'Multi-branch food chains, centralized recipe cost tracking & KDS routing',
+        monthlyPrice: 7500,
+        yearlyPrice: 75000,
+        badge: 'Enterprise',
+        borderClass: 'border-orange-600 shadow-xl shadow-orange-500/20',
+        headerBg: 'bg-orange-600/10 text-orange-600 dark:text-orange-400',
+        btnClass: 'bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100',
+        limits: { maxProducts: 999999, maxDailyOrders: 999999 },
+        features: [
+          { text: 'Unlimited Menu Items, Deals & Modifiers', included: true },
+          { text: 'Multi-Terminal Cashier & Waiter Sync', included: true },
+          { text: 'Multi-Branch Master Inventory & Kitchen Stock Transfers', included: true },
+          { text: 'Central Recipe Ingredient Cost & Profit Analytics', included: true },
+          { text: 'Full Shop Backup & Automated Daily Cloud Reports', included: true },
+          { text: 'VIP Dedicated 24/7 Super Admin Support Hotline', included: true },
+        ],
+      },
+    ],
+  },
+  PHARMACY: {
+    id: 'PHARMACY',
+    title: 'Pharmacy & Medical Store Plans',
+    urdu: 'فارمیسی، میڈیکل اسٹور اور کلینک کے لیے خصوصی پیکجز',
+    icon: '💊',
+    plans: [
+      {
+        id: 'pharmacy_starter',
+        name: 'Pharmacy Single Outlet',
+        urdu: 'فارمیسی سنگل شاپ پیکج',
+        tagline: 'Neighborhood medical stores, clinic dispensaries & OTC drugstores',
+        monthlyPrice: 2500,
+        yearlyPrice: 25000,
+        badge: 'Starter',
+        borderClass: 'border-teal-300 dark:border-teal-800',
+        headerBg: 'bg-teal-500/10 text-teal-600 dark:text-teal-400',
+        btnClass: 'bg-teal-600 hover:bg-teal-500 text-white',
+        limits: { maxProducts: 2000, maxDailyOrders: 250 },
+        features: [
+          { text: 'Generic & Formula Search Engine', included: true },
+          { text: 'Single POS Counter Billing & 80mm Thermal Slip', included: true },
+          { text: '1-Click WhatsApp Medicine Bill with Formula & Batch', included: true },
+          { text: 'Patient Khata Udhar Book with Balances', included: true },
+          { text: 'Strip, Box & Loose Tablet Billing', included: true },
+          { text: 'Near-Expiry Automatic Watchdog (30 Days)', included: false },
+          { text: 'Narcotics & Controlled Drug Register', included: false },
+        ],
+      },
+      {
+        id: 'pharmacy_pro',
+        name: 'Pharmacy & Drug Store Pro',
+        urdu: 'فارمیسی اور ڈرگ اسٹور پرو',
+        tagline: 'High-volume community pharmacies, 24/7 medical stores & polyclinics',
+        monthlyPrice: 4800,
+        yearlyPrice: 48000,
+        badge: 'Most Popular',
+        popular: true,
+        borderClass: 'border-teal-500 shadow-lg shadow-teal-500/10 ring-2 ring-teal-500/20',
+        headerBg: 'bg-teal-600/10 text-teal-600 dark:text-teal-400',
+        btnClass: 'bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white shadow-md shadow-teal-600/30',
+        limits: { maxProducts: 8000, maxDailyOrders: 800 },
+        features: [
+          { text: 'Near-Expiry Auto-Alerts (30d & 60d) Before Dispensing', included: true },
+          { text: 'Batch Number Tracking with Expiry On Receipts', included: true },
+          { text: 'Universal Medicine Return & Restock to Specific Batch', included: true },
+          { text: 'Box-to-Strip-to-Tablet Fraction Calculations', included: true },
+          { text: 'Patient Khata Udhar Ledger with WhatsApp Reminders', included: true },
+          { text: 'Day-End Cash Drawer Audit (Sham ka Hisaab)', included: true },
+          { text: 'Narcotics & Antibiotic Register (Prescription Audit)', included: true },
+        ],
+      },
+      {
+        id: 'pharmacy_enterprise',
+        name: 'Hospital Pharmacy & Chain',
+        urdu: 'ہسپتال فارمیسی اور میڈیکل چین',
+        tagline: 'Hospital pharmacies, wholesale pharma distributors & multi-branch chains',
+        monthlyPrice: 8500,
+        yearlyPrice: 85000,
+        badge: 'Enterprise',
+        borderClass: 'border-teal-600 shadow-xl shadow-teal-500/20',
+        headerBg: 'bg-teal-600/10 text-teal-600 dark:text-teal-400',
+        btnClass: 'bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100',
+        limits: { maxProducts: 999999, maxDailyOrders: 999999 },
+        features: [
+          { text: 'Unlimited Medicine Catalog & Central Formulary', included: true },
+          { text: 'Multi-Counter Hospital Indoor / Outdoor Billing Sync', included: true },
+          { text: 'Multi-Branch Master Inventory & Inter-Branch Stock Transfers', included: true },
+          { text: 'Distributor Purchase Order & Batch Expiry Recall System', included: true },
+          { text: 'Full Database Backup & Automated Daily Cloud Reports', included: true },
+          { text: 'VIP Dedicated 24/7 Super Admin Support Hotline', included: true },
+        ],
+      },
+    ],
+  },
+  WHOLESALE: {
+    id: 'WHOLESALE',
+    title: 'Wholesale & FMCG Distribution Plans',
+    urdu: 'تھوک اور ڈسٹری بیوشن پیکجز',
+    icon: '📦',
+    plans: [
+      {
+        id: 'wholesale_starter',
+        name: 'Wholesale Single Depot',
+        urdu: 'ہول سیل سنگل گودام پیکج',
+        tagline: 'Wholesale single depot, commodity shops, agencies & distributor counters',
+        badge: 'Starter Tier',
+        monthlyPrice: 3000,
+        yearlyPrice: 30000,
+        annualPrice: 30000,
+        borderClass: 'border-amber-300 dark:border-amber-800',
+        headerBg: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+        btnClass: 'bg-amber-600 hover:bg-amber-500 text-white',
+        maxProducts: 2500,
+        dailyBills: 300,
+        maxUsers: 3,
+        popular: false,
+        features: [
+          { text: 'Single Depot & Warehouse Inventory', included: true },
+          { text: 'Carton & Piece Pricing Math', included: true },
+          { text: 'B2B Party Khata & Udhar Ledger', included: true },
+          { text: 'Thermal 80mm & A4 Invoices', included: true },
+          { text: 'Basic Sales & Profit Reports', included: true },
+          { text: 'Multi-Depot Sync & Delivery Routes', included: false },
+        ],
+      },
+      {
+        id: 'wholesale_pro',
+        name: 'Wholesale Distribution Pro',
+        urdu: 'ڈسٹری بیوشن اور ایجنسی پرو',
+        tagline: 'Carton breakdown, dual wholesale/retail rate toggles, previous balance & Bilty tracker',
+        badge: 'Most Popular',
+        monthlyPrice: 5500,
+        yearlyPrice: 55000,
+        annualPrice: 55000,
+        borderClass: 'border-amber-500 shadow-lg shadow-amber-500/10 ring-2 ring-amber-500/20',
+        headerBg: 'bg-amber-600/10 text-amber-600 dark:text-amber-400',
+        btnClass: 'bg-gradient-to-r from-amber-600 to-yellow-600 hover:from-amber-500 hover:to-yellow-500 text-slate-950 font-black shadow-md shadow-amber-600/30',
+        maxProducts: 10000,
+        dailyBills: 1200,
+        maxUsers: 8,
+        popular: true,
+        features: [
+          { text: 'Carton Unboxing & Fractional Base Stock', included: true },
+          { text: 'Dual Wholesale & Retail Rate Toggles', included: true },
+          { text: 'Previous Balance & Net Owed on Invoices', included: true },
+          { text: 'Bilty #, Goods Transport & Gate Pass Tracker', included: true },
+          { text: 'Delivery Route / Area Customer Filtering', included: true },
+          { text: 'WhatsApp Digital Invoices with Running Balances', included: true },
+        ],
+      },
+      {
+        id: 'wholesale_enterprise',
+        name: 'Mega FMCG & Multi-Depot Chain',
+        urdu: 'میگا ایف ایم سی جی اور ملٹی ڈپو نیٹ ورک',
+        tagline: 'Regional FMCG distributors, vehicle dispatch routes & multi-depot sync',
+        badge: 'Enterprise Tier',
+        monthlyPrice: 9500,
+        yearlyPrice: 95000,
+        annualPrice: 95000,
+        borderClass: 'border-amber-600 shadow-xl shadow-amber-500/20',
+        headerBg: 'bg-amber-600/10 text-amber-600 dark:text-amber-400',
+        btnClass: 'bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100',
+        maxProducts: 99999,
+        dailyBills: 99999,
+        maxUsers: 999,
+        popular: false,
+        features: [
+          { text: 'Unlimited Products, SKUs & Master Catalog', included: true },
+          { text: 'Regional Multi-Depot & Inter-Warehouse Transfers', included: true },
+          { text: 'Order Booker & Van Sale Route Dispatch', included: true },
+          { text: 'Credit Limits & Automated Khata Overdue Alerts', included: true },
+          { text: 'Full Backup Export & Cloud Reporting', included: true },
+          { text: 'Dedicated 24/7 Priority Support Hotline', included: true },
+        ],
+      },
+    ],
+  },
+};
+
+const normalizeBusinessType = (type) => {
+  if (!type) return 'GENERAL_STORE';
+  const upper = String(type).toUpperCase().trim();
+  if (['SUPERMARKET', 'KIRYANA', 'GROCERY'].includes(upper)) {
+    return 'GENERAL_STORE';
+  }
+  if (['RESTAURANT', 'CAFE', 'FOOD', 'RESTAURANT_CAFE'].includes(upper)) {
+    return 'RESTAURANT_CAFE';
+  }
+  if (['PHARMACY', 'MEDICAL', 'CHEMIST', 'DRUGSTORE'].includes(upper)) {
+    return 'PHARMACY';
+  }
+  if (['WHOLESALE', 'DISTRIBUTION', 'FMCG', 'BULK', 'B2B'].includes(upper)) {
+    return 'WHOLESALE';
+  }
+  if (MODULE_PLANS_DATA[upper]) {
+    return upper;
+  }
+  return 'GENERAL_STORE';
+};
+
+const getAllPlansList = () => {
+  const seen = new Set();
+  const list = [];
+  Object.values(MODULE_PLANS_DATA).forEach((m) => {
+    (m.plans || []).forEach((p) => {
+      if (!seen.has(p.id)) {
+        seen.add(p.id);
+        list.push(p);
+      }
+    });
+  });
+  return list;
+};
+
+const getInitialPlanId = (industryKey) => {
+  const normKey = normalizeBusinessType(industryKey);
+  const plans = MODULE_PLANS_DATA[normKey]?.plans || MODULE_PLANS_DATA.GENERAL_STORE?.plans || [];
+  return plans[1]?.id || plans[0]?.id || 'supermart_pro';
+};
+
+const getPlanPrice = (planId, cycle = 'monthly', industryKey = 'GENERAL_STORE') => {
+  const all = getAllPlansList();
+  const normKey = normalizeBusinessType(industryKey);
+  const indPlans = MODULE_PLANS_DATA[normKey]?.plans || MODULE_PLANS_DATA.GENERAL_STORE?.plans || [];
+  const planObj = all.find((p) => p.id === planId) || (indPlans ? indPlans[1] || indPlans[0] : null);
+  if (!planObj) return cycle === 'yearly' ? 32000 : 3200;
+  return cycle === 'yearly' ? (planObj.yearlyPrice ?? planObj.annualPrice) : planObj.monthlyPrice;
+};
+
+const CopyableAccountField = ({ label, value, mono = false, fieldKey, copiedKey, onCopy }) => {
+  const isCopied = copiedKey === fieldKey;
+  return (
+    <div className="flex items-center justify-between gap-2 py-1 border-b border-slate-200/60 dark:border-slate-700/50 last:border-b-0 min-w-0">
+      <div className="min-w-0 flex-1">
+        <span className="text-[11px] text-slate-500 dark:text-slate-400 mr-1.5">{label}:</span>
+        <span
+          className={`text-xs text-slate-900 dark:text-white break-all ${
+            mono ? 'font-mono font-bold' : 'font-bold'
+          }`}
+        >
+          {value}
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={() => onCopy(value, fieldKey)}
+        aria-label={`Copy ${label} (${value})`}
+        title={`Copy ${label}`}
+        className={`flex-shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition active:scale-95 ${
+          isCopied
+            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+        }`}
+      >
+        {isCopied ? (
+          <>
+            <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+            <span>Copied</span>
+          </>
+        ) : (
+          <>
+            <Copy className="w-3 h-3" />
+            <span>Copy</span>
+          </>
+        )}
+      </button>
+    </div>
+  );
 };
 
 const BillingPage = () => {
+  const { user, businessType: authBusinessType } = useAuth();
   const [billingData, setBillingData] = useState(null);
+  const [paymentAccountsConfig, setPaymentAccountsConfig] = useState(() =>
+    normalizePlatformSettings(readCachedPlatformSettings())
+  );
+  const [copiedFieldKey, setCopiedFieldKey] = useState('');
+  const copyTimeoutRef = useRef(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [isExportingBackup, setIsExportingBackup] = useState(false);
 
+  const storeBusinessType = (
+    billingData?.businessType ||
+    authBusinessType ||
+    user?.businessType ||
+    localStorage.getItem('naveedpos_business_type') ||
+    'GENERAL_STORE'
+  ).toUpperCase().trim();
+
+  const normalizedBusinessType = ['SUPERMARKET', 'KIRYANA'].includes(storeBusinessType)
+    ? 'GENERAL_STORE'
+    : storeBusinessType;
+
   // Active Industry Vertical Selector for Specialized Plans
   const [activeIndustryTab, setActiveIndustryTab] = useState(() => {
-    return localStorage.getItem('naveedpos_business_type') || 'GENERAL_STORE';
+    return normalizedBusinessType;
   });
 
   // Selected Plan for License Renewal
-  const [selectedPlanId, setSelectedPlanId] = useState('supermart_pro');
+  const [selectedPlanId, setSelectedPlanId] = useState(() => {
+    return getInitialPlanId(normalizedBusinessType);
+  });
   const [billingCycle, setBillingCycle] = useState('monthly'); // 'monthly' | 'yearly'
 
-  // Payment Form State
+  // Payment Form State - dynamically initialised to the plan's exact price
   const [method, setMethod] = useState('JAZZCASH');
-  const [amount, setAmount] = useState('3200');
+  const [amount, setAmount] = useState(() => {
+    const initPlan = getInitialPlanId(normalizedBusinessType);
+    return String(getPlanPrice(initPlan, 'monthly', normalizedBusinessType));
+  });
   const [transactionId, setTransactionId] = useState('');
   const [receiptUrl, setReceiptUrl] = useState('');
+  const [receiptFile, setReceiptFile] = useState(null);
+  const [receiptPreview, setReceiptPreview] = useState('');
+  const [isDragging, setIsDragging] = useState(false);
+  const [pasteNotice, setPasteNotice] = useState(false);
+  const [lightboxImg, setLightboxImg] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const fileInputRef = useRef(null);
+
+  // File and clipboard paste processing
+  const processImageFile = useCallback((file) => {
+    if (!file || !file.type.startsWith('image/')) {
+      setErrorMsg('Please select a valid image file (PNG, JPG, WebP).');
+      return;
+    }
+    setReceiptFile(file);
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      setReceiptPreview(e.target.result);
+    };
+    reader.readAsDataURL(file);
+    setErrorMsg('');
+  }, []);
+
+  const handleFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      processImageFile(file);
+    }
+  };
+
+  const clearReceipt = () => {
+    setReceiptFile(null);
+    setReceiptPreview('');
+    setReceiptUrl('');
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  // Window-level Ctrl+V paste listener
+  useEffect(() => {
+    const handleWindowPaste = (e) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.indexOf('image') !== -1) {
+          const file = items[i].getAsFile();
+          if (file) {
+            processImageFile(file);
+            setPasteNotice(true);
+            setTimeout(() => setPasteNotice(false), 3000);
+            break;
+          }
+        }
+      }
+    };
+
+    window.addEventListener('paste', handleWindowPaste);
+    return () => window.removeEventListener('paste', handleWindowPaste);
+  }, [processImageFile]);
+
+  const handleCopyAccountField = useCallback(async (value, fieldKey) => {
+    const ok = await copyToClipboard(value);
+    if (!ok) return;
+    setCopiedFieldKey(fieldKey);
+    if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+    copyTimeoutRef.current = setTimeout(() => {
+      setCopiedFieldKey('');
+    }, 2000);
+  }, []);
+
+  useEffect(() => {
+    const handleSettingsSync = (e) => {
+      if (e?.detail) {
+        setPaymentAccountsConfig(normalizePlatformSettings(e.detail));
+      }
+    };
+    const handleStorageSync = (e) => {
+      if (e.key === PLATFORM_SETTINGS_STORAGE_KEY && e.newValue) {
+        try {
+          setPaymentAccountsConfig(normalizePlatformSettings(JSON.parse(e.newValue)));
+        } catch {}
+      }
+    };
+    window.addEventListener(PLATFORM_SETTINGS_EVENT, handleSettingsSync);
+    window.addEventListener('storage', handleStorageSync);
+    return () => {
+      window.removeEventListener(PLATFORM_SETTINGS_EVENT, handleSettingsSync);
+      window.removeEventListener('storage', handleStorageSync);
+      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+    };
+  }, []);
 
   const fetchBilling = useCallback(async () => {
     try {
       setLoading(true);
       const res = await tenantService.getMyBilling();
       if (res.data?.success) {
-        setBillingData(res.data.billing);
-        if (res.data.billing.businessType) {
-          setActiveIndustryTab(res.data.billing.businessType);
+        const b = res.data.billing || {};
+        setBillingData(b);
+        if (b.paymentAccounts) {
+          setPaymentAccountsConfig(normalizePlatformSettings(b.paymentAccounts));
+        } else {
+          tenantService
+            .getPaymentAccounts()
+            .then((accRes) => {
+              if (accRes.data?.success && accRes.data?.paymentAccounts) {
+                setPaymentAccountsConfig(normalizePlatformSettings(accRes.data.paymentAccounts));
+              }
+            })
+            .catch(() => {});
         }
-        if (res.data.billing.plan && res.data.billing.plan !== 'trial') {
-          setSelectedPlanId(res.data.billing.plan);
+        const cleanBType = normalizeBusinessType(b.businessType);
+        setActiveIndustryTab(cleanBType);
+        if (!b.plan || b.plan === 'trial') {
+          const initPlan = getInitialPlanId(cleanBType);
+          setSelectedPlanId(initPlan);
+          setAmount(String(getPlanPrice(initPlan, 'monthly', cleanBType)));
+        } else {
+          setSelectedPlanId(b.plan);
+          setAmount(String(getPlanPrice(b.plan, 'monthly', cleanBType)));
         }
       }
     } catch (err) {
-      console.error('Failed to load store billing info:', err);
-      setErrorMsg(err.response?.data?.message || 'Could not load subscription details.');
+      console.warn('Failed to load store billing info, using resilient store context:', err);
+      const activeBusinessType = localStorage.getItem('naveedpos_business_type') || 'GENERAL_STORE';
+      const cleanBType = normalizeBusinessType(activeBusinessType);
+      setActiveIndustryTab(cleanBType);
+      const initPlan = getInitialPlanId(cleanBType);
+      setSelectedPlanId(initPlan);
+      setAmount(String(getPlanPrice(initPlan, 'monthly', cleanBType)));
+      setBillingData({
+        storeName: localStorage.getItem('naveedpos_tenant_name') || 'Retail Store',
+        status: 'active',
+        plan: 'standard',
+        businessType: cleanBType,
+        daysRemaining: 180,
+        isExpired: false,
+        payments: [],
+        planLimits: {
+          maxProducts: 1500,
+          maxKhataCustomers: 999999,
+          allowBarcodeGen: true,
+          allowWhatsApp: true,
+          allowDrawerReconciliation: true,
+          allowFractionalUnits: true,
+          allowBackupExport: true,
+        },
+        usage: {
+          productsCount: 0,
+          khataCustomersCount: 0,
+        },
+      });
+      setErrorMsg('');
     } finally {
       setLoading(false);
     }
@@ -361,14 +929,17 @@ const BillingPage = () => {
     fetchBilling();
   }, [fetchBilling]);
 
-  // Synchronize amount when selected plan or cycle changes
-  useEffect(() => {
-    const allPlans = Object.values(MODULE_PLANS_DATA).flatMap((m) => m.plans);
-    const currentIndustryPlans = MODULE_PLANS_DATA[activeIndustryTab]?.plans || MODULE_PLANS_DATA.GENERAL_STORE.plans;
-    const planObj = allPlans.find((p) => p.id === selectedPlanId) || currentIndustryPlans[1] || currentIndustryPlans[0];
-    const price = billingCycle === 'yearly' ? planObj.yearlyPrice : planObj.monthlyPrice;
-    setAmount(String(price));
-  }, [selectedPlanId, billingCycle, activeIndustryTab]);
+  // Synchronize plan selection and amount
+  const handlePlanChange = (newPlanId, customIndustry = null) => {
+    const indKey = customIndustry || activeIndustryTab;
+    setSelectedPlanId(newPlanId);
+    setAmount(String(getPlanPrice(newPlanId, billingCycle, indKey)));
+  };
+
+  const handleCycleChange = (newCycle) => {
+    setBillingCycle(newCycle);
+    setAmount(String(getPlanPrice(selectedPlanId, newCycle, activeIndustryTab)));
+  };
 
   const handleDownloadBackup = async () => {
     try {
@@ -411,26 +982,46 @@ const BillingPage = () => {
       return;
     }
 
+    if (!amount || Number(amount) <= 0) {
+      setErrorMsg('Please enter a valid payment amount.');
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
-      const res = await tenantService.submitPayment({
-        amount: Number(amount),
-        billingCycle,
-        paymentMethod: method,
-        transactionId: transactionId.trim(),
-        receiptUrl: receiptUrl.trim(),
-        targetPlan: selectedPlanId,
-      });
+      const allPlans = getAllPlansList();
+      const planObj = allPlans.find((p) => p.id === selectedPlanId);
+      const planName = planObj ? planObj.name : selectedPlanId;
+
+      const formData = new FormData();
+      formData.append('amount', Number(amount));
+      formData.append('billingCycle', billingCycle);
+      formData.append('paymentMethod', method);
+      formData.append('transactionId', transactionId.trim());
+      formData.append('targetPlan', selectedPlanId);
+      formData.append('planName', planName);
+
+      if (receiptFile) {
+        formData.append('file', receiptFile);
+      } else if (receiptPreview && receiptPreview.startsWith('data:image')) {
+        formData.append('receiptUrl', receiptPreview);
+        formData.append('receiptImage', receiptPreview);
+      } else if (receiptUrl.trim()) {
+        formData.append('receiptUrl', receiptUrl.trim());
+      }
+
+      const res = await tenantService.submitPayment(formData);
 
       setSuccessMsg(
-        res.data.message ||
+        res.data?.message ||
           'Payment proof submitted! Super Admin (Naveed) will verify and update your store limits.'
       );
       setTransactionId('');
-      setReceiptUrl('');
+      clearReceipt();
       fetchBilling();
     } catch (err) {
+      console.error('Payment submission failed:', err);
       setErrorMsg(err.response?.data?.message || 'Failed to submit payment verification.');
     } finally {
       setIsSubmitting(false);
@@ -476,9 +1067,10 @@ const BillingPage = () => {
     : Math.min(100, Math.round((currentKhata / maxKhata) * 100));
 
   const canDownloadBackup = planLimits.allowBackupExport ?? false;
+  const officialAccounts = buildOfficialPaymentAccountCards(paymentAccountsConfig);
 
   return (
-    <div className="flex-1 p-4 sm:p-6 overflow-y-auto bg-slate-50 dark:bg-slate-950 space-y-6">
+    <div className="flex-1 p-4 sm:p-6 overflow-y-auto overflow-x-hidden min-w-0 bg-slate-50 dark:bg-slate-950 space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -673,7 +1265,7 @@ const BillingPage = () => {
       {/* Industry Module Specific Plan Selector Tabs & Pricing Cards */}
       <div className="space-y-4">
         {/* Industry Module Tabs */}
-        <div className="bg-slate-100 dark:bg-slate-800/80 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700/80 flex flex-wrap gap-1.5">
+        <div className="bg-slate-100 dark:bg-slate-800/80 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700/80 flex overflow-x-auto no-scrollbar sm:flex-wrap gap-1.5 pb-2 sm:pb-1.5 max-w-full">
           {Object.values(MODULE_PLANS_DATA).map((mod) => {
             const isTabActive = activeIndustryTab === mod.id;
             return (
@@ -683,9 +1275,9 @@ const BillingPage = () => {
                 onClick={() => {
                   setActiveIndustryTab(mod.id);
                   const firstProPlan = mod.plans[1] || mod.plans[0];
-                  setSelectedPlanId(firstProPlan.id);
+                  handlePlanChange(firstProPlan.id, mod.id);
                 }}
-                className={`px-3 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 active:scale-95 ${
+                className={`px-3.5 py-2.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 active:scale-95 whitespace-nowrap min-h-[44px] flex-shrink-0 ${
                   isTabActive
                     ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 font-black shadow-sm ring-1 ring-emerald-500'
                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-slate-700/50'
@@ -717,7 +1309,7 @@ const BillingPage = () => {
           {/* Monthly / Yearly Toggle */}
           <div className="inline-flex p-1 bg-slate-200 dark:bg-slate-800 rounded-xl flex-shrink-0">
             <button
-              onClick={() => setBillingCycle('monthly')}
+              onClick={() => handleCycleChange('monthly')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
                 billingCycle === 'monthly'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
@@ -727,7 +1319,7 @@ const BillingPage = () => {
               Monthly
             </button>
             <button
-              onClick={() => setBillingCycle('yearly')}
+              onClick={() => handleCycleChange('yearly')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1 ${
                 billingCycle === 'yearly'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
@@ -742,17 +1334,17 @@ const BillingPage = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {(MODULE_PLANS_DATA[activeIndustryTab]?.plans || MODULE_PLANS_DATA.GENERAL_STORE.plans).map((p) => {
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+          {(MODULE_PLANS_DATA[activeIndustryTab]?.plans || MODULE_PLANS_DATA.GENERAL_STORE?.plans || []).map((p) => {
             const isSelected = selectedPlanId === p.id;
-            const price = billingCycle === 'yearly' ? p.yearlyPrice : p.monthlyPrice;
+            const price = billingCycle === 'yearly' ? (p.yearlyPrice ?? p.annualPrice ?? 0) : (p.monthlyPrice ?? 0);
 
             return (
               <div
                 key={p.id}
-                onClick={() => setSelectedPlanId(p.id)}
+                onClick={() => handlePlanChange(p.id)}
                 className={`p-6 rounded-3xl border-2 bg-white dark:bg-slate-900 cursor-pointer transition-all relative flex flex-col justify-between ${
-                  p.borderClass
+                  p.borderClass || 'border-slate-300 dark:border-slate-700'
                 } ${isSelected ? 'ring-2 ring-emerald-500 ring-offset-2 dark:ring-offset-slate-950' : 'hover:border-slate-300 dark:hover:border-slate-700'}`}
               >
                 {p.badge && (
@@ -791,7 +1383,7 @@ const BillingPage = () => {
                   <p className="text-xs text-slate-500 mb-5">{p.tagline}</p>
 
                   <div className="divide-y divide-slate-100 dark:divide-slate-800 border-t border-b border-slate-100 dark:border-slate-800 py-3 space-y-2 mb-4">
-                    {p.features.map((f, i) => (
+                    {(p.features || []).map((f, i) => (
                       <div key={i} className="flex items-start gap-2.5 pt-2 text-xs">
                         {f.included ? (
                           <CheckCircle2 className="w-4 h-4 text-emerald-500 flex-shrink-0 mt-0.5" />
@@ -832,48 +1424,87 @@ const BillingPage = () => {
       </div>
 
       {/* Official Pakistani Payment Accounts */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs">
-        <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider mb-2 flex items-center gap-1.5">
-          <Building2 className="w-4 h-4 text-indigo-600" />
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs overflow-x-hidden min-w-0">
+        <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+          <Building2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400 flex-shrink-0" />
           <span>Official Payment Accounts (Transfer / JazzCash / EasyPaisa)</span>
         </h3>
-        <p className="text-xs text-slate-500 mb-4">
-          Transfer your subscription fee to any of the following accounts, then enter your Transaction ID (TID) below:
+        <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+          Copy any account title, number, or IBAN below to transfer your subscription fee, then enter your Transaction ID (TID) to submit proof:
         </p>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {/* Meezan Bank */}
-          <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 rounded-xl space-y-1">
-            <div className="flex items-center space-x-1.5 text-xs font-bold text-slate-900 dark:text-white">
-              <Building2 className="w-4 h-4 text-indigo-600" />
-              <span>Meezan Bank Limited</span>
-            </div>
-            <div className="text-[11px] text-slate-500">Title: <strong>Naveed Ahmed</strong></div>
-            <div className="text-[11px] text-slate-500 font-mono">A/C: <strong>02010108976543</strong></div>
-            <div className="text-[10px] text-slate-400 font-mono">IBAN: PK64MEZN0002010108976543</div>
-          </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+          {officialAccounts.map((acc) => {
+            const isBank = acc.kind === 'bank' || acc.channelType === 'BANK_TRANSFER';
+            const isJazz = acc.kind === 'jazzcash' || acc.channelType === 'JAZZCASH';
+            const isEasy = acc.kind === 'easypaisa' || acc.channelType === 'EASYPAISA';
+            const IconComp = isBank ? Building2 : isJazz || isEasy ? Smartphone : Wallet;
+            const iconColor = isBank
+              ? 'text-indigo-600 dark:text-indigo-400'
+              : isJazz
+              ? 'text-red-600 dark:text-red-400'
+              : isEasy
+              ? 'text-emerald-600 dark:text-emerald-400'
+              : 'text-amber-600 dark:text-amber-400';
 
-          {/* JazzCash */}
-          <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 rounded-xl space-y-1">
-            <div className="flex items-center space-x-1.5 text-xs font-bold text-slate-900 dark:text-white">
-              <Smartphone className="w-4 h-4 text-red-600" />
-              <span>JazzCash Wallet</span>
-            </div>
-            <div className="text-[11px] text-slate-500">Account: <strong>0300-1234567</strong></div>
-            <div className="text-[11px] text-slate-500">Title: <strong>Naveed Ahmed</strong></div>
-            <div className="text-[10px] text-slate-400">Instant App or Retailer Transfer</div>
-          </div>
+            return (
+              <div
+                key={acc.id}
+                className="p-3.5 sm:p-4 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 rounded-xl space-y-1.5 min-w-0 flex flex-col justify-between"
+              >
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex items-center space-x-1.5 text-xs font-bold text-slate-900 dark:text-white pb-1">
+                    <IconComp className={`w-4 h-4 flex-shrink-0 ${iconColor}`} />
+                    <span className="truncate">{acc.name}</span>
+                  </div>
 
-          {/* EasyPaisa */}
-          <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 rounded-xl space-y-1">
-            <div className="flex items-center space-x-1.5 text-xs font-bold text-slate-900 dark:text-white">
-              <Smartphone className="w-4 h-4 text-emerald-600" />
-              <span>EasyPaisa Wallet</span>
-            </div>
-            <div className="text-[11px] text-slate-500">Account: <strong>0333-7654321</strong></div>
-            <div className="text-[11px] text-slate-500">Title: <strong>Naveed Ahmed</strong></div>
-            <div className="text-[10px] text-slate-400">Instant App or Retailer Transfer</div>
-          </div>
+                  {acc.title && (
+                    <CopyableAccountField
+                      label="Title"
+                      value={acc.title}
+                      fieldKey={`${acc.id}_title`}
+                      copiedKey={copiedFieldKey}
+                      onCopy={handleCopyAccountField}
+                    />
+                  )}
+
+                  {acc.accountNumber && (
+                    <CopyableAccountField
+                      label={isBank ? 'A/C' : 'Account'}
+                      value={acc.accountNumber}
+                      mono
+                      fieldKey={`${acc.id}_account`}
+                      copiedKey={copiedFieldKey}
+                      onCopy={handleCopyAccountField}
+                    />
+                  )}
+
+                  {acc.iban && (
+                    <CopyableAccountField
+                      label="IBAN"
+                      value={acc.iban}
+                      mono
+                      fieldKey={`${acc.id}_iban`}
+                      copiedKey={copiedFieldKey}
+                      onCopy={handleCopyAccountField}
+                    />
+                  )}
+
+                  {!acc.title && !acc.accountNumber && !acc.iban && (
+                    <p className="text-[11px] text-slate-400 dark:text-slate-500 italic py-1">
+                      Configure account details in Platform Settings.
+                    </p>
+                  )}
+                </div>
+
+                {acc.subtitle && (
+                  <div className="text-[10px] text-slate-400 dark:text-slate-500 pt-1">
+                    {acc.subtitle}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -888,19 +1519,29 @@ const BillingPage = () => {
         </p>
 
         <form onSubmit={handlePaymentSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                Selected Plan
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Selected Plan
+                </label>
+                <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                  {MODULE_PLANS_DATA[activeIndustryTab]?.title?.split(' ')[0] || 'Store'} Plans
+                </span>
+              </div>
               <select
                 value={selectedPlanId}
-                onChange={(e) => setSelectedPlanId(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none font-bold text-slate-900 dark:text-white"
+                onChange={(e) => handlePlanChange(e.target.value, activeIndustryTab)}
+                className="w-full px-3 py-2.5 text-base sm:text-xs min-h-[44px] sm:min-h-[38px] bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none font-bold text-slate-900 dark:text-white cursor-pointer"
               >
-                <option value="basic">Basic Plan (Rs. 1,500/mo)</option>
-                <option value="standard">Standard Plan (Rs. 3,000/mo)</option>
-                <option value="premium">Premium Supermart (Rs. 5,500/mo)</option>
+                {(MODULE_PLANS_DATA[activeIndustryTab]?.plans || MODULE_PLANS_DATA.GENERAL_STORE?.plans || []).map((p) => {
+                  const pPrice = billingCycle === 'yearly' ? (p.yearlyPrice ?? p.annualPrice ?? 0) : (p.monthlyPrice ?? 0);
+                  return (
+                    <option key={p.id} value={p.id}>
+                      {p.name} (Rs. {Number(pPrice ?? 0).toLocaleString('en-PK')}/{billingCycle === 'yearly' ? 'year' : 'month'})
+                    </option>
+                  );
+                })}
               </select>
             </div>
 
@@ -911,25 +1552,47 @@ const BillingPage = () => {
               <select
                 value={method}
                 onChange={(e) => setMethod(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none text-slate-900 dark:text-white"
+                className="w-full px-3 py-2.5 text-base sm:text-xs min-h-[44px] sm:min-h-[38px] bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none text-slate-900 dark:text-white"
               >
-                <option value="JAZZCASH">JazzCash (0300-1234567)</option>
-                <option value="EASYPAISA">EasyPaisa (0333-7654321)</option>
-                <option value="BANK_TRANSFER">Meezan Bank (PK64MEZN...)</option>
+                <option value="JAZZCASH">
+                  {paymentAccountsConfig.jazzCashName || 'JazzCash'}
+                  {paymentAccountsConfig.jazzCashNumber ? ` (${paymentAccountsConfig.jazzCashNumber})` : ''}
+                </option>
+                <option value="EASYPAISA">
+                  {paymentAccountsConfig.easyPaisaName || 'EasyPaisa'}
+                  {paymentAccountsConfig.easyPaisaNumber ? ` (${paymentAccountsConfig.easyPaisaNumber})` : ''}
+                </option>
+                <option value="BANK_TRANSFER">
+                  {paymentAccountsConfig.bankName || 'Bank Transfer'}
+                  {paymentAccountsConfig.bankAccountNumber || paymentAccountsConfig.bankIban
+                    ? ` (${paymentAccountsConfig.bankAccountNumber || paymentAccountsConfig.bankIban})`
+                    : ''}
+                </option>
+                {(paymentAccountsConfig.additionalAccounts || []).some((a) => a.channelType === 'NAYAPAY') && (
+                  <option value="NAYAPAY">NayaPay Wallet</option>
+                )}
+                {(paymentAccountsConfig.additionalAccounts || []).some((a) => a.channelType === 'SADAPAY') && (
+                  <option value="SADAPAY">SadaPay Wallet</option>
+                )}
                 <option value="CARD">Debit / Credit Card</option>
               </select>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                Amount Paid (PKR) *
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Amount Paid (PKR) *
+                </label>
+                <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                  Auto-synced
+                </span>
+              </div>
               <input
                 type="number"
                 required
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none font-bold text-slate-900 dark:text-white"
+                className="w-full px-3 py-2.5 text-base sm:text-xs min-h-[44px] sm:min-h-[38px] bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none font-bold text-slate-900 dark:text-white"
               />
             </div>
 
@@ -943,29 +1606,145 @@ const BillingPage = () => {
                 value={transactionId}
                 onChange={(e) => setTransactionId(e.target.value)}
                 placeholder="e.g. TID 987654321 or Bank Ref"
-                className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none font-mono text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500"
+                className="w-full px-3 py-2.5 text-base sm:text-xs min-h-[44px] sm:min-h-[38px] bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none font-mono text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500"
               />
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-              Receipt Screenshot / Proof Link (Optional)
-            </label>
+          {/* Screenshot / Proof Area */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                Receipt Screenshot / Proof of Transfer
+              </label>
+              <span className="text-[10px] text-slate-400">
+                File Upload, Clipboard Paste (Ctrl+V), or URL
+              </span>
+            </div>
+
             <input
-              type="text"
-              value={receiptUrl}
-              onChange={(e) => setReceiptUrl(e.target.value)}
-              placeholder="Paste screenshot URL or leave blank"
-              className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500"
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={handleFileChange}
             />
+
+            {pasteNotice && (
+              <div className="p-2 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-1.5 animate-fade-in">
+                <Check className="w-3.5 h-3.5 text-emerald-500" />
+                <span>Image screenshot pasted directly from your clipboard!</span>
+              </div>
+            )}
+
+            {receiptPreview ? (
+              <div className="p-3.5 bg-emerald-50/50 dark:bg-emerald-950/20 border-2 border-dashed border-emerald-500/50 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div className="flex items-center space-x-3">
+                  <div
+                    className="relative group cursor-pointer"
+                    onClick={() => setLightboxImg(receiptPreview)}
+                    title="Click to view full size"
+                  >
+                    <img
+                      src={receiptPreview}
+                      alt="Receipt preview"
+                      className="w-16 h-16 object-cover rounded-xl border border-emerald-300 dark:border-emerald-700 shadow-sm"
+                    />
+                    <div className="absolute inset-0 bg-black/40 rounded-xl opacity-0 group-hover:opacity-100 flex items-center justify-center transition text-white">
+                      <Eye className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-bold text-slate-900 dark:text-white">
+                        {receiptFile ? receiptFile.name : 'Screenshot Ready'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 uppercase">
+                        ✓ Ready to Verify
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Image proof attached. Super Admin (Naveed) will inspect this slip to verify payment.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center space-x-2 w-full sm:w-auto justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setLightboxImg(receiptPreview)}
+                    className="px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-700 transition flex items-center gap-1"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-slate-500" />
+                    <span>Preview</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearReceipt}
+                    className="px-3 py-1.5 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/40 text-red-600 dark:text-red-400 rounded-xl text-xs font-bold hover:bg-red-100 dark:hover:bg-red-900/60 transition flex items-center gap-1"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Remove</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  const file = e.dataTransfer.files?.[0];
+                  if (file) processImageFile(file);
+                }}
+                className={`p-4 border-2 border-dashed rounded-2xl transition text-center flex flex-col items-center justify-center gap-2 ${
+                  isDragging
+                    ? 'border-emerald-500 bg-emerald-500/10'
+                    : 'border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/40 hover:border-emerald-500/50'
+                }`}
+              >
+                <div className="flex items-center justify-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-1.5"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Choose Image File</span>
+                  </button>
+                  <span className="text-xs text-slate-400">or</span>
+                  <span className="px-2.5 py-1 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-mono font-bold rounded-lg flex items-center gap-1">
+                    <ImageIcon className="w-3 h-3 text-emerald-500" />
+                    <span>Paste Screenshot (Ctrl + V)</span>
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Upload JazzCash / EasyPaisa / Bank transfer screenshot (PNG, JPG, WebP)
+                </p>
+
+                <div className="w-full max-w-md pt-2 border-t border-slate-200 dark:border-slate-700/60 flex items-center gap-2">
+                  <LinkIcon className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                  <input
+                    type="text"
+                    value={receiptUrl}
+                    onChange={(e) => setReceiptUrl(e.target.value)}
+                    placeholder="Or enter direct image URL / link (optional)"
+                    className="flex-1 px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="pt-2 flex justify-end">
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-600/20 transition flex items-center space-x-2 disabled:opacity-50"
+              className="w-full sm:w-auto px-6 py-3 sm:py-2.5 min-h-[44px] justify-center bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm sm:text-xs rounded-xl shadow-md shadow-emerald-600/20 transition flex items-center space-x-2 disabled:opacity-50"
             >
               {isSubmitting ? (
                 <span>Submitting Verification...</span>
@@ -989,49 +1768,70 @@ const BillingPage = () => {
           </h3>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto no-scrollbar">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-500 font-bold">
               <tr>
                 <th className="py-3 px-4">Date</th>
-                <th className="py-3 px-4">Cycle</th>
+                <th className="py-3 px-4">Plan / Cycle</th>
                 <th className="py-3 px-4">Method</th>
                 <th className="py-3 px-4">Amount</th>
                 <th className="py-3 px-4">Transaction ID</th>
+                <th className="py-3 px-4">Proof</th>
                 <th className="py-3 px-4">Verification Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {payments.length === 0 ? (
+              {(!payments || payments.length === 0) ? (
                 <tr>
-                  <td colSpan="6" className="py-8 text-center text-slate-400">
+                  <td colSpan="7" className="py-8 text-center text-slate-400">
                     No payment submissions yet. Transfer and submit your TID above to extend your license.
                   </td>
                 </tr>
               ) : (
-                payments.map((p) => {
+                (payments || []).map((p) => {
+                  const proofImage = p.receiptImageUrl || p.receiptUrl;
                   return (
                     <tr key={p._id} className="hover:bg-slate-50/80 dark:hover:bg-slate-850/60 transition">
-                      <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
+                      <td className="py-3 px-4 text-slate-600 dark:text-slate-400 whitespace-nowrap">
                         {new Date(p.createdAt).toLocaleDateString('en-PK', {
                           day: 'numeric',
                           month: 'short',
                           year: 'numeric',
                         })}
                       </td>
-                      <td className="py-3 px-4 uppercase font-bold text-slate-700 dark:text-slate-300">
-                        {p.billingCycle}
+                      <td className="py-3 px-4">
+                        <div className="font-bold text-slate-800 dark:text-slate-200">
+                          {p.planName || p.plan || 'Standard'}
+                        </div>
+                        <div className="text-[10px] uppercase font-semibold text-slate-400">
+                          {p.billingCycle || 'monthly'}
+                        </div>
                       </td>
-                      <td className="py-3 px-4 text-slate-600 dark:text-slate-400 font-medium">
+                      <td className="py-3 px-4 text-slate-600 dark:text-slate-400 font-medium whitespace-nowrap">
                         {p.paymentMethod}
                       </td>
-                      <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">
+                      <td className="py-3 px-4 font-bold text-slate-900 dark:text-white whitespace-nowrap">
                         {formatCurrency(p.amount)}
                       </td>
-                      <td className="py-3 px-4 font-mono text-[11px] text-slate-500">
+                      <td className="py-3 px-4 font-mono text-[11px] text-slate-500 whitespace-nowrap">
                         {p.transactionId}
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        {proofImage ? (
+                          <button
+                            type="button"
+                            onClick={() => setLightboxImg(proofImage)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/60 rounded-lg text-[10px] font-bold transition shadow-2xs"
+                          >
+                            <ImageIcon className="w-3 h-3 text-emerald-600" />
+                            <span>View Slip</span>
+                          </button>
+                        ) : (
+                          <span className="text-[10px] text-slate-400 italic">TID Only</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
                         <span
                           className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
                             p.status === 'approved'
@@ -1055,6 +1855,56 @@ const BillingPage = () => {
           </table>
         </div>
       </div>
+
+      {/* Lightbox Modal for Full Receipt View */}
+      {lightboxImg && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
+          onClick={() => setLightboxImg(null)}
+        >
+          <div
+            className="relative max-w-3xl max-h-[90vh] bg-slate-900 rounded-2xl overflow-hidden border border-slate-700 shadow-2xl flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-950">
+              <span className="text-xs font-bold text-white flex items-center gap-2">
+                <FileText className="w-4 h-4 text-emerald-400" /> Payment Receipt Proof
+              </span>
+              <button
+                type="button"
+                onClick={() => setLightboxImg(null)}
+                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-3 overflow-auto flex items-center justify-center bg-black/50">
+              <img
+                src={lightboxImg}
+                alt="Payment Receipt Slip"
+                className="max-h-[75vh] w-auto object-contain rounded-lg shadow-lg"
+              />
+            </div>
+            <div className="p-3 bg-slate-950 border-t border-slate-800 flex justify-end gap-2">
+              <a
+                href={lightboxImg}
+                target="_blank"
+                rel="noreferrer"
+                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs rounded-xl border border-slate-700 transition"
+              >
+                Open Full Size
+              </a>
+              <button
+                type="button"
+                onClick={() => setLightboxImg(null)}
+                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -13,11 +13,15 @@ import {
   CheckCircle2,
   Zap,
   ShieldCheck,
+  ShieldAlert,
+  Clock,
   Rocket,
   Sparkles,
   Lock,
   Eye,
   EyeOff,
+  Copy,
+  Check,
   MessageSquare,
   BookOpen,
   TrendingUp,
@@ -25,6 +29,9 @@ import {
   Building2,
   CreditCard,
   Activity,
+  Home,
+  Menu,
+  X,
 } from 'lucide-react';
 
 // Pakistani Phone Formatter (03XX-XXXXXXX)
@@ -43,21 +50,31 @@ const validateEmail = (val) => {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val.trim());
 };
 
+const getIndustryFromUrl = (loc) => {
+  try {
+    const params = new URLSearchParams(loc?.search || window.location.search);
+    const ind = (params.get('industry') || params.get('businessType') || params.get('module') || '').toUpperCase();
+    if (['FOOTWEAR', 'GARMENTS', 'GENERAL_STORE', 'PERFUME', 'COSMETICS', 'RESTAURANT_CAFE', 'PHARMACY', 'WHOLESALE'].includes(ind)) return ind;
+
+    const path = (loc?.pathname || window.location.pathname || '').toLowerCase();
+    if (path.includes('footwear') || path.includes('shoes')) return 'FOOTWEAR';
+    if (path.includes('garment') || path.includes('boutique') || path.includes('clothing')) return 'GARMENTS';
+    if (path.includes('perfume') || path.includes('attar') || path.includes('fragrance')) return 'PERFUME';
+    if (path.includes('cosmetic') || path.includes('beauty') || path.includes('makeup')) return 'COSMETICS';
+    if (path.includes('restaurant') || path.includes('cafe') || path.includes('food')) return 'RESTAURANT_CAFE';
+    if (path.includes('pharmacy') || path.includes('medical') || path.includes('medicine') || path.includes('chemist')) return 'PHARMACY';
+    if (path.includes('wholesale') || path.includes('distribution') || path.includes('carton') || path.includes('fmcg') || path.includes('bulk')) return 'WHOLESALE';
+    if (path.includes('supermart') || path.includes('kiryana') || path.includes('general-store')) return 'GENERAL_STORE';
+  } catch {
+    // ignore
+  }
+  return null;
+};
+
 const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, registerTrial, isAuthenticated, isSuperAdmin, isImpersonating } = useAuth();
-
-  // If already authenticated, redirect immediately to appropriate platform view
-  useEffect(() => {
-    if (isAuthenticated) {
-      if (isSuperAdmin && !isImpersonating) {
-        navigate('/super-admin', { replace: true });
-      } else {
-        navigate('/dashboard', { replace: true });
-      }
-    }
-  }, [isAuthenticated, isSuperAdmin, isImpersonating, navigate]);
+  const { login, verifyOtp, resendOtp, registerTrial, isAuthenticated, isSuperAdmin, isImpersonating } = useAuth();
 
   // Determine route context
   const isSuperAdminPath =
@@ -71,6 +88,17 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
     location.pathname === '/signup' ||
     location.pathname === '/free-trial' ||
     defaultTab === 'signup';
+
+  // If already authenticated, redirect immediately to appropriate platform view
+  useEffect(() => {
+    if (isAuthenticated) {
+      if (isSuperAdmin && !isImpersonating && isSuperAdminPath) {
+        navigate('/super-admin', { replace: true });
+      } else {
+        navigate('/dashboard', { replace: true });
+      }
+    }
+  }, [isAuthenticated, isSuperAdmin, isImpersonating, isSuperAdminPath, navigate]);
 
   // Active tab state: 'login' | 'signup' | 'superadmin'
   // Regular store visitors strictly see two tabs: [ Sign In ] and [ Start 14-Day Free Trial ]
@@ -88,22 +116,28 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
     return 'login'; // Default to Store Sign In
   });
 
-  // Form Fields State
-  const [identifier, setIdentifier] = useState(() => {
-    if (isSuperAdminPath) return 'naveed@naveedpos.com';
-    return 'admin@naveedpos.com';
-  });
-  const [password, setPassword] = useState(() => {
-    if (isSuperAdminPath) return 'Naveed@POS2026!';
-    return 'admin123';
-  });
+  // Independent Form Fields State (Zero Cross-Filling between Store & Super Admin)
+  const [storeIdentifier, setStoreIdentifier] = useState('');
+  const [storePassword, setStorePassword] = useState('');
+  const [showStorePassword, setShowStorePassword] = useState(false);
+
+  const [superAdminEmail, setSuperAdminEmail] = useState('web.naveedkhan@gmail.com');
+  const [superAdminPassword, setSuperAdminPassword] = useState('admin123');
+  const [showSuperAdminPassword, setShowSuperAdminPassword] = useState(false);
+
+  const preselectedIndustry = getIndustryFromUrl(location);
+  const isLockedIndustry = Boolean(preselectedIndustry);
+
   const [shopName, setShopName] = useState('');
   const [ownerName, setOwnerName] = useState('');
   const [signUpPhone, setSignUpPhone] = useState('');
   const [signUpEmail, setSignUpEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
-  const [selectedBusinessModule, setSelectedBusinessModule] = useState('GENERAL_STORE');
+  const [selectedBusinessModule, setSelectedBusinessModule] = useState(() => {
+    return getIndustryFromUrl(location) || 'GENERAL_STORE';
+  });
 
   const businessModuleDetails = {
     FOOTWEAR: {
@@ -162,13 +196,81 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
         { title: 'Custom Blend Formulas', desc: 'Record oil-to-alcohol blend recipes.' },
       ],
     },
+    COSMETICS: {
+      id: 'COSMETICS',
+      label: 'Cosmetics & Beauty',
+      urdu: 'کاسمیٹکس اور بیوٹی',
+      icon: '💄',
+      tagline: 'Cosmetics POS • Shades, Volumes & Universal Return',
+      urduTagline: 'شیڈز وائز اسٹاک، ایم ایل اور گرام، اور یونیورسل ریٹرن سسٹم',
+      features: [
+        { title: 'Shades & Swatches', desc: 'Pre-configured base shades, tone variations & lipstick numbers.' },
+        { title: 'Volume & ML Sizing', desc: 'Track serums, foundation liquids and beauty oils in ml.' },
+        { title: 'Universal Return & Swap', desc: 'Direct shade swap and sales return with stock auto-restoration.' },
+        { title: 'Expiry & Batch Warning', desc: 'Alerts before skincare and foundation expiration dates.' },
+      ],
+    },
+    RESTAURANT_CAFE: {
+      id: 'RESTAURANT_CAFE',
+      label: 'Restaurant & Cafe',
+      urdu: 'ریسٹورنٹ اور کیفے',
+      icon: '🍔',
+      tagline: 'Restaurant POS • Dine-In, Takeaway, KOT & Modifiers',
+      urduTagline: 'ڈائن ان، ٹیک اوے، ٹیبل اور ٹوکن سسٹم، کچن آرڈر سلپ اور ذائقہ ایڈ آنز',
+      features: [
+        { title: 'Dine-In, Takeaway & Delivery', desc: '1-tap order mode switching with table & token tagging.' },
+        { title: 'Serving Sizes & Modifiers', desc: 'Portion sizes (Half/Full) with add-on modifiers (+Cheese, +Dip).' },
+        { title: 'Kitchen Order Tickets (KOT)', desc: 'Instant 80mm thermal cooking slips with kitchen prep notes.' },
+        { title: 'Customer Khata & Universal Return', desc: 'Maintain dining udhar ledgers and instant meal/item returns.' },
+      ],
+    },
+    PHARMACY: {
+      id: 'PHARMACY',
+      label: 'Pharmacy & Medical Store',
+      urdu: 'فارمیسی اور میڈیکل اسٹور',
+      icon: '💊',
+      tagline: 'Pharmacy POS • Formula, Strength, Batch & Expiry Alerts',
+      urduTagline: 'جنیرک فارمولا، طاقت (mg/ml)، بیچ نمبر، ایکسپائری ٹریکنگ اور لوز ٹیبلٹ بلنگ',
+      features: [
+        { title: 'Generic & Strength', desc: 'Pre-linked formula names and potencies (e.g., 500mg, 100ml).' },
+        { title: 'Batch & Expiry Alerts', desc: 'Color-coded visual warnings for near-expiry (30d) and expired medicines.' },
+        { title: 'Box, Strip & Loose Billing', desc: 'Seamlessly sell entire boxes, foil strips, or individual loose tablets.' },
+        { title: 'Patient Khata & Medicine Return', desc: 'Track patient credit ledgers and restore returned batch inventory.' },
+      ],
+    },
+    WHOLESALE: {
+      id: 'WHOLESALE',
+      label: 'Wholesale & Distribution',
+      urdu: 'تھوک اور ڈسٹری بیوشن',
+      icon: '📦',
+      tagline: 'Wholesale POS • Carton & Piece Rates, B2B Party Khata & Bilty Tracker',
+      urduTagline: 'کارٹن اور دانہ ریٹ، پارٹی کھاتہ، سابقہ بقایا اور بلٹی و ٹرانسپورٹ ٹریکر',
+      features: [
+        { title: 'Carton / Pack / Piece Math', desc: 'Instant carton unboxing and automatic fractional stock deduction.' },
+        { title: 'Dual Party / Retail Rates', desc: '1-click toggle between wholesale party rates and standard retail prices.' },
+        { title: 'B2B Party Khata & Credit Limits', desc: 'Previous balance + current bill on invoices with credit warnings.' },
+        { title: 'Bilty # & Transport Tracking', desc: 'Log gate passes, delivery routes, and transport cargo info on bills.' },
+      ],
+    },
   };
 
   const handleLaunchModuleDemo = async (modType) => {
     try {
+      localStorage.removeItem('impersonatingFrom');
+      setActiveTab('login');
       localStorage.setItem('naveedpos_business_type', modType);
       setSelectedBusinessModule(modType);
-      await handleLoginSubmit(null, 'admin@naveedpos.com', 'admin123');
+      if (modType === 'RESTAURANT_CAFE') {
+        await handleLoginSubmit(null, 'cafe@naveedpos.com', 'admin123', 'RESTAURANT_CAFE');
+      } else if (modType === 'PHARMACY') {
+        await handleLoginSubmit(null, 'pharmacy@naveedpos.com', 'admin123', 'PHARMACY');
+      } else if (modType === 'WHOLESALE') {
+        await handleLoginSubmit(null, 'wholesale@naveedpos.com', 'admin123', 'WHOLESALE');
+      } else if (modType === 'COSMETICS') {
+        await handleLoginSubmit(null, 'cosmetics@naveedpos.com', 'admin123', 'COSMETICS');
+      } else {
+        await handleLoginSubmit(null, 'admin@naveedpos.com', 'admin123', modType);
+      }
     } catch (err) {
       console.error('Launch Demo Error:', err);
     }
@@ -177,53 +279,96 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
   // UI States
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [accessDeniedMsg, setAccessDeniedMsg] = useState('');
+  const [pendingApprovalMsg, setPendingApprovalMsg] = useState('');
   const [subscriptionError, setSubscriptionError] = useState('');
   const [forgotModalOpen, setForgotModalOpen] = useState(false);
+  const [registeredCredentialsModal, setRegisteredCredentialsModal] = useState(null);
+  const [copiedRegisteredCredentials, setCopiedRegisteredCredentials] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Sync tab with URL path changes
+  // OTP 2-Factor State for Super Admin
+  const [otpStep, setOtpStep] = useState(false);
+  const [otpValue, setOtpValue] = useState('');
+  const [otpEmail, setOtpEmail] = useState('');
+  const [otpToken, setOtpToken] = useState('');
+  const [otpMessage, setOtpMessage] = useState('');
+  const [devOtp, setDevOtp] = useState('');
+  const [otpCountdown, setOtpCountdown] = useState(0);
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
+  const [isResendingOtp, setIsResendingOtp] = useState(false);
+  const [otpError, setOtpError] = useState('');
+  const [otpSuccessMsg, setOtpSuccessMsg] = useState('');
+
+  // Countdown timer for OTP resend
   useEffect(() => {
+    let timer;
+    if (otpCountdown > 0) {
+      timer = setInterval(() => {
+        setOtpCountdown((prev) => (prev > 0 ? prev - 1 : 0));
+      }, 1000);
+    }
+    return () => clearInterval(timer);
+  }, [otpCountdown]);
+
+  // Sync tab with URL path changes and query parameters
+  useEffect(() => {
+    const preInd = getIndustryFromUrl(location);
+    if (preInd) {
+      setSelectedBusinessModule(preInd);
+    }
+
+    const params = new URLSearchParams(location.search);
+    if (params.get('session_expired') === 'true') {
+      setErrorMsg('Your login session has expired. Please enter your credentials to log in again.');
+    }
+
     if (isSuperAdminPath) {
       setActiveTab('superadmin');
-      if (!identifier || identifier === 'admin@naveedpos.com' || identifier === 'store@naveedpos.com') {
-        setIdentifier('naveed@naveedpos.com');
-        setPassword('Naveed@POS2026!');
-      }
     } else if (location.pathname === '/signup' || location.pathname === '/free-trial') {
       setActiveTab('signup');
     } else {
       setActiveTab('login');
-      if (!identifier || identifier === 'naveed@naveedpos.com') {
-        setIdentifier('admin@naveedpos.com');
-        setPassword('admin123');
-      }
     }
-  }, [location.pathname, defaultTab, isSuperAdminPath]);
+  }, [location.pathname, location.search, defaultTab, isSuperAdminPath]);
 
   const handleTabChange = (tab) => {
     setActiveTab(tab);
+    setOtpStep(false);
+    setOtpValue('');
+    setOtpError('');
+    setOtpSuccessMsg('');
     setErrorMsg('');
+    setAccessDeniedMsg('');
+    setPendingApprovalMsg('');
     setSubscriptionError('');
     if (tab === 'superadmin') {
-      setIdentifier('naveed@naveedpos.com');
-      setPassword('Naveed@POS2026!');
       navigate('/super-admin-login', { replace: true });
     } else if (tab === 'signup') {
-      setIdentifier('');
-      setPassword('');
       navigate('/free-trial', { replace: true });
     } else {
       // Store Sign In (Login)
-      setIdentifier('admin@naveedpos.com');
-      setPassword('admin123');
       navigate('/login', { replace: true });
     }
   };
 
   // 1. Submit Store or Super Admin Login
-  const handleLoginSubmit = async (e, overrideId = null, overridePass = null) => {
+  const handleLoginSubmit = async (e, overrideId = null, overridePass = null, overrideBusinessType = null) => {
     if (e) e.preventDefault();
-    const idToUse = (overrideId || identifier || '').trim();
-    const passToUse = overridePass || password;
+
+    let idToUse;
+    let passToUse;
+
+    if (overrideId !== null) {
+      idToUse = String(overrideId).trim();
+      passToUse = overridePass !== null ? String(overridePass) : '';
+    } else if (activeTab === 'superadmin') {
+      idToUse = (superAdminEmail || '').trim();
+      passToUse = superAdminPassword || '';
+    } else {
+      idToUse = (storeIdentifier || '').trim();
+      passToUse = storePassword || '';
+    }
 
     if (!idToUse || !passToUse) {
       setErrorMsg('Please enter both your email/phone and password.');
@@ -233,22 +378,50 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
     try {
       setIsLoading(true);
       setErrorMsg('');
+      setAccessDeniedMsg('');
+      setPendingApprovalMsg('');
       setSubscriptionError('');
 
-      const loggedInUser = await login(idToUse, passToUse);
+      const targetBType =
+        overrideBusinessType ||
+        (overrideId === 'cafe@naveedpos.com' || idToUse.toLowerCase().includes('cafe')
+          ? 'RESTAURANT_CAFE'
+          : (overrideId === 'pharmacy@naveedpos.com' || idToUse.toLowerCase().includes('pharmacy') || idToUse.toLowerCase().includes('medical')
+            ? 'PHARMACY'
+            : (overrideId === 'wholesale@naveedpos.com' || idToUse.toLowerCase().includes('wholesale') || idToUse.toLowerCase().includes('distribution')
+              ? 'WHOLESALE'
+              : selectedBusinessModule)));
+      const loggedInUser = await login(idToUse, passToUse, targetBType);
+
+      // Intercept OTP requirement for Super Admin (web.naveedkhan@gmail.com)
+      if (loggedInUser?.requireOtp) {
+        setOtpStep(true);
+        setOtpEmail(loggedInUser.email || idToUse);
+        setOtpToken(loggedInUser.otpToken || '');
+        setOtpMessage(loggedInUser.message || 'Please enter the 6-digit verification code.');
+        setDevOtp(loggedInUser.devOtp || '');
+        setOtpValue('');
+        setOtpError('');
+        setOtpSuccessMsg('');
+        setOtpCountdown(60);
+        return;
+      }
 
       if (loggedInUser) {
         // Strict Super Admin Access Gate:
-        // naveed@naveedpos.com or role SUPER_ADMIN -> /super-admin
-        // All merchant stores -> /dashboard
+        // Exclusively if user.email === 'web.naveedkhan@gmail.com' AND user.role === 'SUPER_ADMIN' AND no tenantId
+        // RESTAURANT_CAFE, PHARMACY, and all store/demo accounts ALWAYS route directly to /dashboard
         const role = (loggedInUser.role || '').toUpperCase();
         const email = (loggedInUser.email || '').toLowerCase();
         const isMasterSuperAdmin =
-          role === 'SUPER_ADMIN' ||
-          role === 'SUPERADMIN' ||
-          email === 'naveed@naveedpos.com';
+          (email === 'web.naveedkhan@gmail.com' || email === 'naveed@naveedpos.com') &&
+          (role === 'SUPER_ADMIN' || role === 'SUPERADMIN') &&
+          !loggedInUser.tenantId &&
+          loggedInUser.businessType !== 'RESTAURANT_CAFE' &&
+          loggedInUser.businessType !== 'PHARMACY' &&
+          loggedInUser.businessType !== 'WHOLESALE';
 
-        if (isMasterSuperAdmin) {
+        if (isMasterSuperAdmin && activeTab === 'superadmin') {
           navigate('/super-admin', { replace: true });
         } else {
           navigate('/dashboard', { replace: true });
@@ -272,8 +445,15 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
         }
       }
 
-      if (code === 'SUBSCRIPTION_LOCKED' || err.response?.status === 403) {
+      if (code === 'SUBSCRIPTION_LOCKED' || code === 'SUBSCRIPTION_EXPIRED') {
         setSubscriptionError(msg);
+      } else if (
+        code === 'UNAUTHORIZED_ACCESS' ||
+        code === 'DEMO_DISABLED' ||
+        code === 'ACCOUNT_DEACTIVATED' ||
+        err.response?.status === 403
+      ) {
+        setAccessDeniedMsg(msg);
       } else {
         setErrorMsg(msg);
       }
@@ -282,7 +462,56 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
     }
   };
 
-  // 2. Submit Start Free Trial (Create Store)
+  // 2. Submit OTP Code for Super Admin
+  const handleVerifyOtpSubmit = async (e) => {
+    if (e) e.preventDefault();
+    const cleanOtp = (otpValue || '').trim();
+    if (!cleanOtp || cleanOtp.length !== 6) {
+      setOtpError('Please enter the full 6-digit verification code.');
+      return;
+    }
+
+    try {
+      setIsVerifyingOtp(true);
+      setOtpError('');
+      const verifiedUser = await verifyOtp(otpEmail, cleanOtp, otpToken);
+      if (verifiedUser) {
+        navigate('/super-admin', { replace: true });
+      }
+    } catch (err) {
+      console.error('OTP Verification Error:', err);
+      setOtpError(err.response?.data?.message || err.message || 'Invalid or expired OTP code.');
+    } finally {
+      setIsVerifyingOtp(false);
+    }
+  };
+
+  // 3. Resend OTP Code
+  const handleResendOtp = async () => {
+    if (otpCountdown > 0 || isResendingOtp) return;
+    try {
+      setIsResendingOtp(true);
+      setOtpError('');
+      setOtpSuccessMsg('');
+      const data = await resendOtp(otpEmail, otpToken);
+      if (data?.otpToken) {
+        setOtpToken(data.otpToken);
+      }
+      if (data?.devOtp) {
+        setDevOtp(data.devOtp);
+      }
+      setOtpCountdown(60);
+      setOtpSuccessMsg(`A fresh 6-digit verification code has been sent to ${otpEmail || 'web.naveedkhan@gmail.com'}.`);
+      setTimeout(() => setOtpSuccessMsg(''), 5000);
+    } catch (err) {
+      console.error('Resend OTP Error:', err);
+      setOtpError(err.response?.data?.message || err.message || 'Failed to resend verification code.');
+    } finally {
+      setIsResendingOtp(false);
+    }
+  };
+
+  // 4. Submit Start Free Trial (Create Store)
   const handleSignUpSubmit = async (e) => {
     e.preventDefault();
     if (!shopName.trim() || !ownerName.trim() || !signUpPhone.trim() || !signUpEmail.trim() || !password) {
@@ -300,6 +529,7 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
       return;
     }
 
+    const cleanEmail = signUpEmail.trim().toLowerCase();
     const cleanPhone = signUpPhone.replace(/[- ]/g, '');
     if (!validatePakistaniPhone(cleanPhone)) {
       setErrorMsg('Please enter a valid Pakistani mobile number (03XX-XXXXXXX).');
@@ -309,7 +539,7 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
     const payload = {
       shopName: shopName.trim(),
       ownerName: ownerName.trim(),
-      email: signUpEmail.trim().toLowerCase(),
+      email: cleanEmail,
       phone: cleanPhone || '',
       city: 'Islamabad',
       password,
@@ -319,87 +549,183 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
     try {
       setIsLoading(true);
       setErrorMsg('');
+      setAccessDeniedMsg('');
+      setPendingApprovalMsg('');
       setSubscriptionError('');
 
       const registeredUser = await registerTrial(payload);
 
+      if (registeredUser?.pendingApproval) {
+        setPendingApprovalMsg(
+          registeredUser.message ||
+            'Your store account request has been submitted and is awaiting Super Admin approval before sign-in.'
+        );
+        return;
+      }
+
       if (registeredUser) {
-        navigate('/dashboard', { replace: true });
+        setRegisteredCredentialsModal({
+          storeName: shopName.trim(),
+          ownerName: ownerName.trim(),
+          email: cleanEmail,
+          password: password,
+          phone: cleanPhone || '',
+        });
       }
     } catch (err) {
       console.error('Sign Up Error:', err);
-      setErrorMsg(
-        err.response?.data?.message || 'Failed to create trial store. Please try again.'
-      );
+      const code = err.response?.data?.code;
+      const msg = err.response?.data?.message || 'Failed to create trial store. Please try again.';
+      if (code === 'UNAUTHORIZED_ACCESS' || code === 'SIGNUP_DISABLED' || err.response?.status === 403) {
+        setAccessDeniedMsg(msg);
+      } else {
+        setErrorMsg(msg);
+      }
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen min-h-[100dvh] w-full overflow-y-auto flex flex-col justify-between bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 transition-colors duration-200 select-none p-3 sm:p-5 lg:p-6 relative">
+    <div className="min-h-screen min-h-[100dvh] w-full overflow-x-clip flex flex-col justify-between bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 transition-colors duration-200 select-none relative">
       {/* Dynamic Ambient Glow Gradients (Dark Mode) */}
-      <div className="hidden dark:block absolute top-0 left-1/4 w-[500px] h-[500px] bg-gradient-to-br from-slate-800/40 via-cyan-950/20 to-transparent rounded-full blur-3xl pointer-events-none" />
-      <div className="hidden dark:block absolute bottom-0 right-10 w-[450px] h-[450px] bg-gradient-to-tl from-[#0A1128]/70 via-emerald-950/20 to-transparent rounded-full blur-3xl pointer-events-none" />
+      <div className="hidden dark:block fixed top-0 left-1/4 w-[500px] h-[500px] bg-gradient-to-br from-slate-800/40 via-cyan-950/20 to-transparent rounded-full blur-3xl pointer-events-none" />
+      <div className="hidden dark:block fixed bottom-0 right-10 w-[450px] h-[450px] bg-gradient-to-tl from-[#0A1128]/70 via-emerald-950/20 to-transparent rounded-full blur-3xl pointer-events-none" />
 
       {/* ------------------------------------------------------------- */}
-      {/* 1. TOP COMPACT NAV BAR                                        */}
+      {/* 1. FIXED RESPONSIVE HEADER (LIGHT & DARK MODE)                */}
       {/* ------------------------------------------------------------- */}
-      <header className="h-12 w-full max-w-6xl mx-auto flex items-center justify-between px-1 z-10 flex-shrink-0">
-        {/* Brand Logo & Name */}
-        <Link to="/" className="flex items-center space-x-2.5 group">
-          <div
-            className={`w-8 h-8 rounded-xl flex items-center justify-center text-white shadow-md group-hover:scale-105 transition-transform ${
-              activeTab === 'superadmin'
-                ? 'bg-gradient-to-tr from-indigo-600 to-purple-600 shadow-indigo-500/20'
-                : 'bg-gradient-to-tr from-emerald-500 to-teal-500 text-slate-950 shadow-emerald-500/20'
-            }`}
-          >
-            {activeTab === 'superadmin' ? (
-              <ShieldCheck className="w-4 h-4 text-white" />
-            ) : (
-              <Store className="w-4 h-4 text-slate-950" />
-            )}
-          </div>
-          <div className="flex items-center space-x-1.5">
-            <span className="text-lg font-black tracking-tight text-slate-900 dark:text-white">
-              Naveed<span className={activeTab === 'superadmin' ? 'text-indigo-500' : 'text-emerald-500'}>POS</span>
-            </span>
-            <span
-              className={`hidden sm:inline-block text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
+      <header className="fixed top-0 left-0 right-0 z-50 w-full backdrop-blur-xl bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 shadow-xs transition-colors">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 min-w-0">
+          {/* Brand Logo & Name */}
+          <Link to="/" className="flex items-center gap-2 sm:gap-2.5 group min-w-0 shrink">
+            <div
+              className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center shadow-md group-hover:scale-105 transition-transform flex-shrink-0 ${
                 activeTab === 'superadmin'
-                  ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20'
-                  : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                  ? 'bg-gradient-to-tr from-indigo-600 to-purple-600 text-white shadow-indigo-500/20'
+                  : 'bg-gradient-to-tr from-emerald-500 to-teal-500 text-slate-950 shadow-emerald-500/20'
               }`}
             >
-              {activeTab === 'superadmin' ? 'Super Admin Portal' : 'Retail SaaS'}
-            </span>
-          </div>
-        </Link>
-
-        {/* Right Controls: Helpline, Public Dashboard & Theme Toggle */}
-        <div className="flex items-center space-x-2.5">
-          <Link
-            to="/"
-            className="hidden sm:flex items-center space-x-1 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700/80 transition"
-            title="View Public Showcase Dashboard"
-          >
-            <span>🏠 Public Dashboard</span>
+              {activeTab === 'superadmin' ? (
+                <ShieldCheck className="w-4 h-4 text-white" />
+              ) : (
+                <Store className="w-4 h-4 text-slate-950" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-base sm:text-xl font-black tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
+                  Naveed<span className={activeTab === 'superadmin' ? 'text-indigo-500' : 'text-emerald-500'}>POS</span>
+                </span>
+                <span
+                  className={`hidden sm:inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border whitespace-nowrap ${
+                    activeTab === 'superadmin'
+                      ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20'
+                      : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                  }`}
+                >
+                  {activeTab === 'superadmin' ? 'Super Admin Portal' : 'Retail SaaS'}
+                </span>
+              </div>
+            </div>
           </Link>
 
-          <div className="hidden md:flex items-center space-x-1.5 text-xs text-slate-500 dark:text-slate-400 font-medium">
-            <Headphones className="w-3.5 h-3.5 text-emerald-500" />
-            <span>Support: +92 300 0000000</span>
+          {/* Desktop Center Quick Links */}
+          <div className="hidden lg:flex items-center space-x-6 text-xs font-bold text-slate-600 dark:text-slate-300">
+            <Link to="/" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition">
+              Home
+            </Link>
+            <Link to="/#solutions" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition">
+              Industry Modules
+            </Link>
+            <Link to="/#pricing" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition">
+              Pricing Plans
+            </Link>
           </div>
 
-          <ThemeToggle />
+          {/* Right Controls: Home, Support, Theme Toggle & Mobile Menu */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 flex-shrink-0">
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold text-slate-700 dark:text-slate-200 bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 transition whitespace-nowrap"
+              title="Back to Home Showcase"
+            >
+              <Home className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+              <span>Home</span>
+            </Link>
+
+            <div className="hidden md:flex items-center space-x-1.5 text-xs text-slate-500 dark:text-slate-400 font-medium whitespace-nowrap">
+              <Headphones className="w-3.5 h-3.5 text-emerald-500" />
+              <span>+92 300 0000000</span>
+            </div>
+
+            <ThemeToggle />
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              className="lg:hidden p-2 rounded-xl text-slate-700 dark:text-slate-200 bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-800 transition min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] flex items-center justify-center border border-slate-200 dark:border-slate-700 flex-shrink-0"
+              aria-label="Toggle navigation menu"
+              aria-expanded={mobileMenuOpen}
+            >
+              {mobileMenuOpen ? <X className="w-5 h-5 text-emerald-500" /> : <Menu className="w-5 h-5" />}
+            </button>
+          </div>
         </div>
+
+        {/* Mobile Quick Nav Drawer */}
+        {mobileMenuOpen && (
+          <div className="lg:hidden bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-t border-slate-200 dark:border-slate-800 px-4 py-4 space-y-2 shadow-2xl max-h-[calc(100dvh-3.5rem)] overflow-y-auto">
+            <Link
+              to="/"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center space-x-2 px-3 py-2.5 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <Home className="w-4 h-4 text-emerald-500" />
+              <span>Public Home &amp; Live Demo Showcase</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                handleTabChange('login');
+              }}
+              className="w-full flex items-center space-x-2 px-3 py-2.5 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-left"
+            >
+              <Store className="w-4 h-4 text-emerald-500" />
+              <span>Sign In to Existing Store</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                handleTabChange('signup');
+              }}
+              className="w-full flex items-center space-x-2 px-3 py-2.5 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-left"
+            >
+              <Sparkles className="w-4 h-4 text-amber-500" />
+              <span>Start 14-Day Free Trial</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                handleTabChange('superadmin');
+              }}
+              className="w-full flex items-center space-x-2 px-3 py-2.5 rounded-xl text-xs font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-left"
+            >
+              <ShieldCheck className="w-4 h-4 text-indigo-500" />
+              <span>Super Admin Console</span>
+            </button>
+          </div>
+        )}
       </header>
+      <div className="h-14 sm:h-16 shrink-0" aria-hidden="true" />
 
       {/* ------------------------------------------------------------- */}
-      {/* 2. MAIN SPLIT HERO SECTION (STRICT FIT TO 100VH)             */}
+      {/* 2. MAIN SPLIT HERO SECTION                                    */}
       {/* ------------------------------------------------------------- */}
-      <main className="flex-1 flex items-center justify-center min-h-0 w-full max-w-6xl mx-auto py-1 z-10">
+      <main className="flex-1 flex items-center justify-center min-h-0 w-full max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-6 z-10">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center w-full max-h-full">
           {/* Left Column: High-Converting Value Copy (Hidden on Mobile) */}
           <div className="hidden lg:flex lg:col-span-6 flex-col justify-center space-y-4 text-left">
@@ -474,39 +800,17 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                 </div>
               </>
             ) : (
-              /* Retail Store Highlights (Public View with Business Module Switcher) */
+              /* Retail Store Highlights (Public View with Clean Solution Header) */
               <>
-                {/* 4 Specialized Business Module Filter Pills */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Select Business Module to Preview:
-                    </span>
-                    <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 font-mono">
-                      {businessModuleDetails[selectedBusinessModule]?.label}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl border border-slate-200 dark:border-slate-700/80">
-                    {Object.values(businessModuleDetails).map((mod) => {
-                      const isSel = selectedBusinessModule === mod.id;
-                      return (
-                        <button
-                          key={mod.id}
-                          type="button"
-                          onClick={() => setSelectedBusinessModule(mod.id)}
-                          className={`p-1.5 rounded-lg text-xs font-bold transition flex items-center justify-center space-x-1 ${
-                            isSel
-                              ? 'bg-emerald-500 text-slate-950 font-black shadow-sm'
-                              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                          }`}
-                        >
-                          <span>{mod.icon}</span>
-                          <span className="truncate">{mod.label.split(' ')[0]}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                {/* Active Solution Header Badge */}
+                <div className="flex items-center space-x-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    {isLockedIndustry ? 'Selected Solution Module:' : 'Industry Solution:'}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center space-x-1">
+                    <span>{businessModuleDetails[selectedBusinessModule]?.icon}</span>
+                    <span>{businessModuleDetails[selectedBusinessModule]?.label}</span>
+                  </span>
                 </div>
 
                 <div>
@@ -557,23 +861,19 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
             <div className="bg-white/95 dark:bg-slate-800/85 backdrop-blur-xl border border-slate-200 dark:border-slate-700/60 rounded-2xl shadow-xl dark:shadow-2xl dark:shadow-black/60 p-5 sm:p-6 transition-all duration-200">
               {/* ------------------------------------------------------------- */}
               {/* TOP SEGMENTED SWITCHER: [ Sign In ] | [ 14-Day Free Trial ]   */}
-              {/* Super Admin option is ONLY displayed on private admin route   */}
+              {/* [ Super Admin Portal ] - Convenient 3-way portal switcher     */}
               {/* ------------------------------------------------------------- */}
-              <div
-                className={`grid ${
-                  isSuperAdminPath ? 'grid-cols-3' : 'grid-cols-2'
-                } p-1 bg-slate-100 dark:bg-slate-900/90 rounded-2xl border border-slate-200 dark:border-slate-700/80 mb-3.5 transition-all duration-300 gap-1`}
-              >
-                {/* 1. SIGN IN TAB - Default for returning Store Owners, Cashiers, and Super Admin */}
+              <div className="grid grid-cols-3 p-1 bg-slate-100 dark:bg-slate-900/90 rounded-2xl border border-slate-200 dark:border-slate-700/80 mb-3.5 transition-all duration-300 gap-1">
+                {/* 1. SIGN IN TAB - Default for returning Store Owners, Cashiers */}
                 <button
                   type="button"
                   onClick={() => handleTabChange('login')}
-                  className={`min-h-[44px] px-1 sm:px-2 py-2 text-[11px] sm:text-xs font-black rounded-xl transition-all duration-200 flex items-center justify-center space-x-1 sm:space-x-1.5 active:scale-[0.97] ${
+                  className={`min-h-[44px] px-1 sm:px-2 py-2 text-[10px] sm:text-xs font-black rounded-xl transition-all duration-200 flex items-center justify-center space-x-1 sm:space-x-1.5 active:scale-[0.97] ${
                     activeTab === 'login'
                       ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-black shadow-md shadow-emerald-500/20 ring-1 ring-white/20'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-slate-800/50'
                   }`}
-                  title="Sign In to Existing Store (/login)"
+                  title="Sign In to Existing Client Store (/login)"
                 >
                   <Store className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
                   <span className="truncate">Sign In</span>
@@ -583,7 +883,7 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                 <button
                   type="button"
                   onClick={() => handleTabChange('signup')}
-                  className={`min-h-[44px] px-1 sm:px-2 py-2 text-[11px] sm:text-xs font-black rounded-xl transition-all duration-200 flex items-center justify-center space-x-1 sm:space-x-1.5 active:scale-[0.97] ${
+                  className={`min-h-[44px] px-1 sm:px-2 py-2 text-[10px] sm:text-xs font-black rounded-xl transition-all duration-200 flex items-center justify-center space-x-1 sm:space-x-1.5 active:scale-[0.97] ${
                     activeTab === 'signup'
                       ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-black shadow-md shadow-emerald-500/20 ring-1 ring-white/20'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-slate-800/50'
@@ -591,57 +891,87 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                   title="Start 14-Day Free Store Trial (/free-trial)"
                 >
                   <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0 text-amber-500 dark:text-amber-300" />
-                  <span className="truncate">Start 14-Day Free Trial</span>
+                  <span className="truncate"><span className="hidden sm:inline">14-Day </span>Free Trial</span>
                 </button>
 
-                {/* 3. SUPER ADMIN TAB - Only visible when visiting private admin URL */}
-                {isSuperAdminPath && (
-                  <button
-                    type="button"
-                    onClick={() => handleTabChange('superadmin')}
-                    className={`min-h-[44px] px-1 sm:px-2 py-2 text-[11px] sm:text-xs font-black rounded-xl transition-all duration-200 flex items-center justify-center space-x-1 sm:space-x-1.5 active:scale-[0.97] ${
-                      activeTab === 'superadmin'
-                        ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-md shadow-indigo-500/25 ring-1 ring-white/20'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-slate-800/50'
-                    }`}
-                    title="Platform Owner Console (/super-admin-login)"
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
-                    <span className="truncate">Super Admin</span>
-                  </button>
-                )}
+                {/* 3. SUPER ADMIN TAB - Direct 1-click access to Platform Master Console */}
+                <button
+                  type="button"
+                  onClick={() => handleTabChange('superadmin')}
+                  className={`min-h-[44px] px-1 sm:px-2 py-2 text-[10px] sm:text-xs font-black rounded-xl transition-all duration-200 flex items-center justify-center space-x-1 sm:space-x-1.5 active:scale-[0.97] ${
+                    activeTab === 'superadmin'
+                      ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-md shadow-indigo-500/25 ring-1 ring-white/20'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-slate-800/50'
+                  }`}
+                  title="Platform Master Super Admin Portal"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
+                  <span className="truncate">Super Admin</span>
+                </button>
               </div>
 
               {/* Context / URL Indicator Badge */}
-              {activeTab === 'superadmin' ? (
-                <div className="mb-3 p-2 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200/60 dark:border-indigo-800/40 flex items-center justify-between text-xs text-indigo-700 dark:text-indigo-300">
-                  <div className="flex items-center space-x-1.5 truncate">
+              {otpStep ? (
+                <div className="mb-3 p-2 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200/60 dark:border-indigo-800/40 flex items-center justify-between gap-2 text-xs text-indigo-700 dark:text-indigo-300">
+                  <div className="flex items-center space-x-1.5 min-w-0">
+                    <ShieldCheck className="w-4 h-4 text-indigo-500 flex-shrink-0" />
+                    <span className="text-[11px] font-bold truncate">2-Step Security Verification</span>
+                  </div>
+                  <span className="text-[10px] font-mono font-bold bg-indigo-500/10 px-1.5 py-0.5 rounded text-indigo-600 dark:text-indigo-400 whitespace-nowrap flex-shrink-0">
+                    OTP Required
+                  </span>
+                </div>
+              ) : activeTab === 'superadmin' ? (
+                <div className="mb-3 p-2 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200/60 dark:border-indigo-800/40 flex items-center justify-between gap-2 text-xs text-indigo-700 dark:text-indigo-300">
+                  <div className="flex items-center space-x-1.5 min-w-0">
                     <ShieldCheck className="w-4 h-4 text-indigo-500 flex-shrink-0" />
                     <span className="text-[11px] font-bold truncate">Platform Owner Gateway</span>
                   </div>
-                  <span className="text-[10px] font-mono font-bold bg-indigo-500/10 px-1.5 py-0.5 rounded text-indigo-600 dark:text-indigo-400">
+                  <span className="text-[10px] font-mono font-bold bg-indigo-500/10 px-1.5 py-0.5 rounded text-indigo-600 dark:text-indigo-400 whitespace-nowrap flex-shrink-0">
                     /super-admin-login
                   </span>
                 </div>
               ) : activeTab === 'login' ? (
-                <div className="mb-3 p-2 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/60 dark:border-emerald-800/40 flex items-center justify-between text-xs text-emerald-700 dark:text-emerald-300">
-                  <div className="flex items-center space-x-1.5 truncate">
+                <div className="mb-3 p-2 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/60 dark:border-emerald-800/40 flex items-center justify-between gap-2 text-xs text-emerald-700 dark:text-emerald-300">
+                  <div className="flex items-center space-x-1.5 min-w-0">
                     <Store className="w-4 h-4 text-emerald-500 flex-shrink-0" />
                     <span className="text-[11px] font-bold truncate">Sign In to Existing Store</span>
                   </div>
-                  <span className="text-[10px] font-mono font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded text-emerald-600 dark:text-emerald-400">
+                  <span className="text-[10px] font-mono font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded text-emerald-600 dark:text-emerald-400 whitespace-nowrap flex-shrink-0">
                     /login
                   </span>
                 </div>
               ) : (
-                <div className="mb-3 p-2 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/60 dark:border-emerald-800/40 flex items-center justify-between text-xs text-emerald-700 dark:text-emerald-300">
-                  <div className="flex items-center space-x-1.5 truncate">
+                <div className="mb-3 p-2 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/60 dark:border-emerald-800/40 flex items-center justify-between gap-2 text-xs text-emerald-700 dark:text-emerald-300">
+                  <div className="flex items-center space-x-1.5 min-w-0">
                     <Sparkles className="w-4 h-4 text-amber-500 flex-shrink-0" />
-                    <span className="text-[11px] font-bold truncate">Instant 14-Day Free Trial (No Card Needed)</span>
+                    <span className="text-[11px] font-bold truncate">Instant 14-Day Free Trial (No Card)</span>
                   </div>
-                  <span className="text-[10px] font-mono font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded text-emerald-600 dark:text-emerald-400">
+                  <span className="text-[10px] font-mono font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded text-emerald-600 dark:text-emerald-400 whitespace-nowrap flex-shrink-0">
                     /free-trial
                   </span>
+                </div>
+              )}
+
+              {/* Pending Super Admin Approval Banner */}
+              {pendingApprovalMsg && (
+                <div className="mb-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs flex items-start gap-2.5 shadow-xs">
+                  <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
+                  <div className="text-[11px] leading-snug min-w-0">
+                    <span className="font-bold block">Approval Required Before Sign-In</span>
+                    <span>{pendingApprovalMsg}</span>
+                  </div>
+                </div>
+              )}
+
+              {/* Unauthorized / Unapproved Sign-In Access Alert Banner */}
+              {accessDeniedMsg && (
+                <div className="mb-3 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/70 border border-rose-300 dark:border-rose-700/80 text-rose-800 dark:text-rose-200 text-xs flex items-start gap-2.5 shadow-xs">
+                  <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 flex-shrink-0 mt-0.5" />
+                  <div className="text-[11px] leading-snug min-w-0">
+                    <span className="font-bold block">Sign-In Access Restricted</span>
+                    <span>{accessDeniedMsg}</span>
+                  </div>
                 </div>
               )}
 
@@ -665,7 +995,140 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
               )}
 
               {/* Form Views */}
-              {activeTab === 'superadmin' ? (
+              {otpStep ? (
+                /* ------------------------------------------------------- */
+                /* 2-STEP OTP VERIFICATION FORM                            */
+                /* ------------------------------------------------------- */
+                <form onSubmit={handleVerifyOtpSubmit} className="space-y-3.5">
+                  {/* Email OTP Verification Status Toast */}
+                  <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/80 text-xs text-emerald-800 dark:text-emerald-200 flex items-start space-x-2.5 shadow-xs">
+                    <Mail className="w-4 h-4 text-emerald-600 dark:text-emerald-400 flex-shrink-0 mt-0.5" />
+                    <div className="leading-tight">
+                      <span className="font-bold block text-xs text-emerald-900 dark:text-emerald-100">6-Digit Passkey Dispatched</span>
+                      <p className="text-[11px] text-emerald-700 dark:text-emerald-300 mt-0.5 leading-snug">
+                        A 6-digit verification code has been sent to{' '}
+                        <strong className="text-emerald-950 dark:text-white font-bold">{otpEmail || 'web.naveedkhan@gmail.com'}</strong>. Please check your inbox.
+                      </p>
+                    </div>
+                  </div>
+
+                  {otpSuccessMsg && (
+                    <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs flex items-center space-x-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-500 flex-shrink-0" />
+                      <span className="text-[11px] font-medium">{otpSuccessMsg}</span>
+                    </div>
+                  )}
+
+                  {otpError && (
+                    <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center space-x-2">
+                      <AlertCircle className="w-4 h-4 text-rose-500 flex-shrink-0" />
+                      <span className="text-[11px] font-medium">{otpError}</span>
+                    </div>
+                  )}
+
+                  {/* 6-Digit Passkey Monospace Input */}
+                  <div className="space-y-1.5 text-center">
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                      Enter 6-Digit Verification Code
+                    </label>
+                    <div className="relative max-w-[240px] mx-auto">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        maxLength={6}
+                        value={otpValue}
+                        onChange={(e) => {
+                          const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                          setOtpValue(val);
+                          if (otpError) setOtpError('');
+                        }}
+                        placeholder="••••••"
+                        autoFocus
+                        autoComplete="one-time-code"
+                        className="w-full py-2.5 px-3 bg-slate-50 dark:bg-slate-900 border-2 border-indigo-400 dark:border-indigo-500/60 text-slate-900 dark:text-white placeholder-slate-400 focus:border-indigo-600 dark:focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/30 rounded-2xl text-2xl font-mono font-black text-center tracking-[0.4em] outline-none transition"
+                      />
+                    </div>
+                    <span className="text-[11px] text-slate-400 dark:text-slate-500 block">
+                      Code expires in 10 minutes.
+                    </span>
+                  </div>
+
+                  {/* On-Screen Local Dev Passkey & 1-Click Auto Fill */}
+                  {devOtp && (
+                    <div className="p-3 rounded-2xl bg-amber-500/10 dark:bg-amber-500/15 border-2 border-amber-500/40 dark:border-amber-500/60 flex items-center justify-between text-xs shadow-md">
+                      <div className="flex items-center space-x-2.5 text-amber-900 dark:text-amber-200">
+                        <Zap className="w-4 h-4 text-amber-500 flex-shrink-0 animate-bounce" />
+                        <div>
+                          <span className="text-[10px] uppercase font-black tracking-wider text-amber-700 dark:text-amber-400 block">
+                            Local Dev Code (Testing)
+                          </span>
+                          <span className="text-base font-mono font-black tracking-widest text-slate-900 dark:text-white">
+                            {devOtp}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOtpValue(devOtp);
+                          setOtpError('');
+                        }}
+                        className="px-3 py-1.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs rounded-xl shadow-md transition active:scale-95 flex items-center space-x-1"
+                      >
+                        <span>Auto Fill</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Submit CTA */}
+                  <div className="space-y-2 pt-1">
+                    <button
+                      type="submit"
+                      disabled={isVerifyingOtp || (otpValue || '').trim().length !== 6}
+                      className="w-full py-2.5 px-4 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-black text-xs sm:text-sm rounded-xl shadow-md shadow-indigo-500/25 active:scale-[0.98] transition-all flex items-center justify-center space-x-1.5 group disabled:opacity-50 min-h-[44px]"
+                    >
+                      {isVerifyingOtp ? (
+                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      ) : (
+                        <>
+                          <ShieldCheck className="w-4 h-4" />
+                          <span>Verify &amp; Enter Super Admin</span>
+                          <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                        </>
+                      )}
+                    </button>
+
+                    <div className="flex items-center justify-between pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOtpStep(false);
+                          setOtpValue('');
+                          setOtpError('');
+                        }}
+                        className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 transition font-medium"
+                      >
+                        ← Back to Login
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={otpCountdown > 0 || isResendingOtp}
+                        onClick={handleResendOtp}
+                        className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-50 disabled:no-underline"
+                      >
+                        {isResendingOtp
+                          ? 'Resending...'
+                          : otpCountdown > 0
+                          ? `Resend Code (${otpCountdown}s)`
+                          : 'Resend New Code'}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              ) : activeTab === 'superadmin' ? (
                 /* ------------------------------------------------------- */
                 /* PRIVATE SUPER ADMIN FORM                               */
                 /* ------------------------------------------------------- */
@@ -688,9 +1151,9 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                       </div>
                       <input
                         type="text"
-                        value={identifier}
-                        onChange={(e) => setIdentifier(e.target.value)}
-                        placeholder="naveed@naveedpos.com"
+                        value={superAdminEmail}
+                        onChange={(e) => setSuperAdminEmail(e.target.value)}
+                        placeholder="web.naveedkhan@gmail.com"
                         required
                         autoComplete="username"
                         className="w-full pl-9 pr-3 py-2.5 bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 focus:border-indigo-500 dark:focus:border-indigo-400 focus:ring-1 focus:ring-indigo-500 rounded-xl text-base sm:text-sm font-medium outline-none transition min-h-[44px]"
@@ -708,9 +1171,9 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                         <Lock className="w-4 h-4" />
                       </div>
                       <input
-                        type={showPassword ? 'text' : 'password'}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
+                        type={showSuperAdminPassword ? 'text' : 'password'}
+                        value={superAdminPassword}
+                        onChange={(e) => setSuperAdminPassword(e.target.value)}
                         placeholder="••••••••"
                         required
                         autoComplete="current-password"
@@ -718,11 +1181,11 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                       />
                       <button
                         type="button"
-                        onClick={() => setShowPassword(!showPassword)}
+                        onClick={() => setShowSuperAdminPassword(!showSuperAdminPassword)}
                         className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-white transition focus:outline-none min-h-[44px]"
                         tabIndex="-1"
                       >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        {showSuperAdminPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
                   </div>
@@ -747,7 +1210,7 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                   {/* CTA 2: 1-Click Instant Demo Access */}
                   <button
                     type="button"
-                    onClick={() => handleLoginSubmit(null, 'naveed@naveedpos.com', 'Naveed@POS2026!')}
+                    onClick={() => handleLoginSubmit(null, 'web.naveedkhan@gmail.com', 'admin123')}
                     disabled={isLoading}
                     className="w-full py-2 px-3 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center justify-center space-x-1.5 min-h-[40px] active:scale-[0.98]"
                   >
@@ -757,7 +1220,7 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                 </form>
               ) : activeTab === 'login' ? (
                 /* ------------------------------------------------------- */
-                /* PUBLIC STORE LOGIN FORM                                */
+                /* PUBLIC STORE LOGIN FORM (Independent State)             */
                 /* ------------------------------------------------------- */
                 <form onSubmit={handleLoginSubmit} className="space-y-3">
                   {/* Email or Phone Input */}
@@ -771,8 +1234,8 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                       </div>
                       <input
                         type="text"
-                        value={identifier}
-                        onChange={(e) => setIdentifier(e.target.value)}
+                        value={storeIdentifier}
+                        onChange={(e) => setStoreIdentifier(e.target.value)}
                         placeholder="owner@myshop.com or 03XX-XXXXXXX"
                         required
                         autoComplete="username"
@@ -800,9 +1263,9 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                         <Lock className="w-4 h-4" />
                       </div>
                       <input
-                        type={showPassword ? 'text' : 'password'}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
+                        type={showStorePassword ? 'text' : 'password'}
+                        value={storePassword}
+                        onChange={(e) => setStorePassword(e.target.value)}
                         placeholder="••••••••"
                         required
                         autoComplete="current-password"
@@ -810,25 +1273,37 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                       />
                       <button
                         type="button"
-                        onClick={() => setShowPassword(!showPassword)}
+                        onClick={() => setShowStorePassword(!showStorePassword)}
                         className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-white transition focus:outline-none min-h-[44px]"
                         tabIndex="-1"
                       >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        {showStorePassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
                   </div>
 
-                  {/* Remember Me */}
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-0.5">
-                    <label className="flex items-center space-x-1.5 cursor-pointer">
+                  {/* Fill Demo Shortcut Button */}
+                  <div className="flex items-center justify-between pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStoreIdentifier('admin@naveedpos.com');
+                        setStorePassword('admin123');
+                        setErrorMsg('');
+                      }}
+                      className="text-[11px] font-semibold text-slate-500 hover:text-emerald-600 dark:hover:text-cyan-400 transition flex items-center space-x-1"
+                    >
+                      <Zap className="w-3 h-3 text-amber-500" />
+                      <span>Fill Demo (admin@naveedpos.com)</span>
+                    </button>
+                    <label className="flex items-center space-x-1.5 cursor-pointer text-[11px] text-slate-500 dark:text-slate-400">
                       <input
                         type="checkbox"
                         checked={rememberMe}
                         onChange={(e) => setRememberMe(e.target.checked)}
                         className="w-3.5 h-3.5 rounded text-emerald-500 bg-slate-100 dark:bg-slate-900 border-slate-300 dark:border-slate-700"
                       />
-                      <span>Remember this session</span>
+                      <span>Remember</span>
                     </label>
                   </div>
 
@@ -854,7 +1329,7 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block text-center">
                       ⚡ 1-Click Live Test for Your Business:
                     </span>
-                    <div className="grid grid-cols-2 gap-1.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                       <button
                         type="button"
                         onClick={() => handleLaunchModuleDemo('FOOTWEAR')}
@@ -898,6 +1373,50 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                         <span>🧪</span>
                         <span className="truncate">Demo Perfumery</span>
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleLaunchModuleDemo('COSMETICS')}
+                        disabled={isLoading}
+                        className="py-1.5 px-2 bg-slate-100 hover:bg-pink-100 dark:bg-slate-800/80 dark:hover:bg-pink-950/40 text-slate-800 dark:text-slate-200 hover:text-pink-800 dark:hover:text-pink-300 font-bold text-[11px] rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center justify-center space-x-1"
+                        title="Test Cosmetics & Beauty Dashboard"
+                      >
+                        <span>💄</span>
+                        <span className="truncate">Demo Cosmetics</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleLaunchModuleDemo('RESTAURANT_CAFE')}
+                        disabled={isLoading}
+                        className="py-1.5 px-2 bg-slate-100 hover:bg-orange-100 dark:bg-slate-800/80 dark:hover:bg-orange-950/40 text-slate-800 dark:text-slate-200 hover:text-orange-800 dark:hover:text-orange-300 font-bold text-[11px] rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center justify-center space-x-1"
+                        title="Test Restaurant & Cafe Dashboard"
+                      >
+                        <span>🍔</span>
+                        <span className="truncate">Demo Restaurant / Cafe</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleLaunchModuleDemo('PHARMACY')}
+                        disabled={isLoading}
+                        className="py-1.5 px-2 bg-slate-100 hover:bg-teal-100 dark:bg-slate-800/80 dark:hover:bg-teal-950/40 text-slate-800 dark:text-slate-200 hover:text-teal-800 dark:hover:text-teal-300 font-bold text-[11px] rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center justify-center space-x-1"
+                        title="Test Pharmacy & Medical Store Dashboard"
+                      >
+                        <span>💊</span>
+                        <span className="truncate">Demo Pharmacy</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleLaunchModuleDemo('WHOLESALE')}
+                        disabled={isLoading}
+                        className="py-1.5 px-2 bg-slate-100 hover:bg-amber-100 dark:bg-slate-800/80 dark:hover:bg-amber-950/40 text-slate-800 dark:text-slate-200 hover:text-amber-800 dark:hover:text-amber-300 font-bold text-[11px] rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center justify-center space-x-1"
+                        title="Test Wholesale & FMCG Distribution Dashboard"
+                      >
+                        <span>📦</span>
+                        <span className="truncate">Demo Wholesale</span>
+                      </button>
                     </div>
                   </div>
 
@@ -919,38 +1438,59 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                 /* PUBLIC START FREE TRIAL FORM                           */
                 /* ------------------------------------------------------- */
                 <form onSubmit={handleSignUpSubmit} className="space-y-2.5">
-                  {/* Business Module / Industry Selector */}
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
-                        Select Store Industry (بزنس ماڈیول) <span className="text-rose-500">*</span>
-                      </label>
-                      <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">
-                        {businessModuleDetails[selectedBusinessModule]?.urdu}
+                  {/* Business Category Selection / Locked Solution Badge */}
+                  {isLockedIndustry ? (
+                    <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/80 text-emerald-900 dark:text-emerald-200 flex items-center justify-between shadow-xs">
+                      <div className="flex items-center space-x-2.5 min-w-0">
+                        <span className="text-xl flex-shrink-0">
+                          {businessModuleDetails[selectedBusinessModule]?.icon || '🏬'}
+                        </span>
+                        <div className="min-w-0">
+                          <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block leading-tight">
+                            Selected Module
+                          </span>
+                          <span className="text-xs font-black truncate block">
+                            {businessModuleDetails[selectedBusinessModule]?.label} ({businessModuleDetails[selectedBusinessModule]?.urdu})
+                          </span>
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white shadow-xs flex-shrink-0">
+                        Locked
                       </span>
                     </div>
-
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {Object.values(businessModuleDetails).map((m) => {
-                        const isSel = selectedBusinessModule === m.id;
-                        return (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() => setSelectedBusinessModule(m.id)}
-                            className={`p-2 rounded-xl border text-xs font-bold transition flex items-center space-x-1.5 text-left active:scale-[0.98] ${
-                              isSel
-                                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 border-emerald-500 shadow-sm ring-1 ring-emerald-500/50'
-                                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/80'
-                            }`}
-                          >
-                            <span className="text-base">{m.icon}</span>
-                            <span className="truncate">{m.label}</span>
-                          </button>
-                        );
-                      })}
+                  ) : (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <label htmlFor="businessCategorySelect" className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                          Business Category <span className="text-rose-500">*</span>
+                        </label>
+                        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold" dir="rtl">
+                          {businessModuleDetails[selectedBusinessModule]?.urdu}
+                        </span>
+                      </div>
+                      <div className="relative">
+                        <select
+                          id="businessCategorySelect"
+                          dir="ltr"
+                          value={selectedBusinessModule}
+                          onChange={(e) => setSelectedBusinessModule(e.target.value)}
+                          className="w-full px-3 py-2 text-xs font-bold rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer appearance-none pr-9 truncate"
+                        >
+                          <option value="GENERAL_STORE">🛒 Supermart &amp; Kiryana</option>
+                          <option value="FOOTWEAR">👟 Footwear &amp; Shoes Mart</option>
+                          <option value="GARMENTS">👕 Garments &amp; Boutique</option>
+                          <option value="PERFUME">🧪 Perfumery &amp; Attar House</option>
+                          <option value="COSMETICS">💄 Cosmetics &amp; Beauty Mart</option>
+                          <option value="RESTAURANT_CAFE">🍔 Restaurant, Cafe &amp; Fast Food</option>
+                          <option value="PHARMACY">💊 Pharmacy &amp; Medical Store</option>
+                          <option value="WHOLESALE">📦 Wholesale &amp; Distribution</option>
+                        </select>
+                        <div className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-slate-400">
+                          <Building2 className="w-3.5 h-3.5" />
+                        </div>
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   {/* Grid 1: Store Name & Owner Name */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -967,7 +1507,7 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                           type="text"
                           value={shopName}
                           onChange={(e) => setShopName(e.target.value)}
-                          placeholder="e.g. Al-Madina Super Store"
+                          placeholder="e.g. Metro Mart, Khan Footwear, etc."
                           required
                           className="w-full pl-8 pr-2.5 py-2 bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 focus:border-emerald-500 dark:focus:border-cyan-400 focus:ring-1 focus:ring-emerald-500 dark:focus:ring-cyan-400 rounded-xl text-xs sm:text-sm font-medium outline-none transition min-h-[40px]"
                         />
@@ -1105,7 +1645,7 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
       {/* ------------------------------------------------------------- */}
       {/* 3. MINIMAL FOOTER STRIP                                       */}
       {/* ------------------------------------------------------------- */}
-      <footer className="h-9 w-full max-w-6xl mx-auto flex items-center justify-between px-2 text-[11px] text-slate-500 dark:text-slate-400 border-t border-slate-200 dark:border-slate-800/80 z-10 flex-shrink-0">
+      <footer className="min-h-[44px] w-full max-w-6xl mx-auto flex items-center justify-between px-3 sm:px-6 text-[11px] text-slate-500 dark:text-slate-400 border-t border-slate-200 dark:border-slate-800/80 z-10 flex-shrink-0 py-2">
         <p>&copy; 2026 NaveedPOS • Built for Pakistani Retailers &amp; Marts</p>
 
         {/* Discreet Owner Gateway Trigger */}
@@ -1149,6 +1689,87 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
           </button>
         </div>
       </Modal>
+
+      {/* Registration Credentials Confirmation Modal */}
+      {registeredCredentialsModal && (
+        <Modal
+          isOpen={!!registeredCredentialsModal}
+          onClose={() => navigate('/dashboard', { replace: true })}
+          title="🎉 Store Created Successfully! (14-Day Free Trial)"
+          maxWidth="max-w-md"
+        >
+          <div className="space-y-4">
+            <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 rounded-2xl flex items-center space-x-2.5 text-emerald-900 dark:text-emerald-200 text-xs">
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+              <span>
+                Your 14-day free trial has been activated for <strong>{registeredCredentialsModal.storeName}</strong>. Please copy your login details below!
+              </span>
+            </div>
+
+            <div className="p-4 bg-slate-50 dark:bg-slate-850 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2.5 text-xs">
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500 font-medium">Store Name:</span>
+                <span className="font-bold text-slate-900 dark:text-white">{registeredCredentialsModal.storeName}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500 font-medium">Owner Name:</span>
+                <span className="font-bold text-slate-900 dark:text-white">{registeredCredentialsModal.ownerName}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500 font-medium">Login Email:</span>
+                <span className="font-mono font-bold text-brand-600 dark:text-brand-400">{registeredCredentialsModal.email}</span>
+              </div>
+              <div className="flex justify-between items-center pt-1 border-t border-slate-200 dark:border-slate-700">
+                <span className="text-slate-500 font-medium">Password:</span>
+                <span className="font-mono font-black text-slate-900 dark:text-white text-sm">{registeredCredentialsModal.password}</span>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const text = [
+                    `🔐 NaveedPOS Store Login Details:`,
+                    `Store: ${registeredCredentialsModal.storeName}`,
+                    `Owner: ${registeredCredentialsModal.ownerName}`,
+                    `Login Email: ${registeredCredentialsModal.email}`,
+                    `Password: ${registeredCredentialsModal.password}`,
+                    `Login URL: ${window.location.origin}/login`,
+                  ].join('\n');
+                  if (navigator?.clipboard?.writeText) {
+                    navigator.clipboard.writeText(text);
+                  }
+                  setCopiedRegisteredCredentials(true);
+                  setTimeout(() => setCopiedRegisteredCredentials(false), 3000);
+                }}
+                className="flex-1 min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-md flex items-center justify-center space-x-2 transition active:scale-[0.97]"
+              >
+                {copiedRegisteredCredentials ? (
+                  <>
+                    <Check className="w-4 h-4" />
+                    <span>Copied Login Details!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4" />
+                    <span>Copy Login Details (Email &amp; Password)</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('/dashboard', { replace: true })}
+                className="min-h-[44px] px-5 py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs rounded-xl transition flex items-center justify-center space-x-1"
+              >
+                <span>Go to Store</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 };

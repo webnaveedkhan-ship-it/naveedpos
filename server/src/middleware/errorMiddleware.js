@@ -16,8 +16,19 @@ const errorHandler = (err, req, res, next) => {
 
   // Mongoose duplicate key
   if (err.code === 11000) {
-    const field = Object.keys(err.keyValue || {})[0] || 'Field';
-    message = `Duplicate field value entered: ${field} '${err.keyValue[field]}' already exists`;
+    const keys = Object.keys(err.keyValue || {});
+    // When a tenant-scoped compound index fails (e.g., { tenantId: 1, barcode: 1 }),
+    // the duplicated entity is NOT the tenantId, but the product's barcode/sku/name.
+    const duplicateField = keys.find((k) => k !== 'tenantId') || keys[0] || 'Field';
+    const duplicateValue = err.keyValue ? err.keyValue[duplicateField] : '';
+
+    if (duplicateField === 'barcode' || duplicateField === 'sku') {
+      message = `A product with barcode / SKU "${duplicateValue}" already exists in your store. Please use a unique barcode.`;
+    } else if (duplicateField === 'email') {
+      message = `An account with email "${duplicateValue}" already exists.`;
+    } else {
+      message = `Duplicate field value entered: ${duplicateField} '${duplicateValue}' already exists.`;
+    }
     statusCode = 400;
   }
 

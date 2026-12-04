@@ -182,16 +182,16 @@ const SystemBroadcast = ({
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-md text-white space-y-4">
         <h4 className="text-sm font-bold text-white flex items-center justify-between">
           <span>Active Announcements</span>
-          <span className="text-xs text-slate-400 font-mono">({broadcasts.length})</span>
+          <span className="text-xs text-slate-400 font-mono">({(broadcasts || []).length})</span>
         </h4>
 
         <div className="space-y-3 max-h-[550px] overflow-y-auto pr-1">
-          {broadcasts.length === 0 ? (
+          {(broadcasts || []).length === 0 ? (
             <p className="text-xs text-slate-500 text-center py-8">
               No broadcast announcements currently recorded.
             </p>
           ) : (
-            broadcasts.map((b) => (
+            (broadcasts || []).map((b) => (
               <div
                 key={b._id}
                 className="p-3.5 rounded-xl border border-slate-850 bg-slate-800/60 flex flex-col justify-between space-y-2"

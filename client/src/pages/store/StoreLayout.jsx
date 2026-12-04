@@ -4,6 +4,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { broadcastService } from '../../services/api';
 import ThemeToggle from '../../components/common/ThemeToggle';
+import OfflineStatusIndicator from '../../components/common/OfflineStatusIndicator';
+import InstallAppButton from '../../components/common/InstallAppButton';
 import MobileBottomNav from '../../components/common/MobileBottomNav';
 import ErrorBoundary from '../../components/common/ErrorBoundary';
 import {
@@ -26,13 +28,43 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  ShieldCheck,
+  Search,
 } from 'lucide-react';
 
 const StoreLayout = () => {
-  const { user, logout, isImpersonating, exitImpersonation, tenantName, tenantPlan } = useAuth();
+  const { user, logout, isImpersonating, exitImpersonation, tenantName, tenantPlan, isSuperAdmin, businessType } = useAuth();
   const { totalItemCount } = useCart();
   const location = useLocation();
   const navigate = useNavigate();
+
+  const effectiveBusinessType = (
+    businessType ||
+    user?.businessType ||
+    localStorage.getItem('naveedpos_business_type') ||
+    'GENERAL_STORE'
+  ).toUpperCase();
+
+  const getBusinessModelBadge = (bType) => {
+    switch (bType) {
+      case 'FOOTWEAR': return { icon: '👟', label: 'Footwear & Shoes' };
+      case 'GARMENTS': return { icon: '👗', label: 'Garments & Boutique' };
+      case 'SUPERMARKET': return { icon: '🛒', label: 'Supermarket & Kiryana' };
+      case 'PERFUME': return { icon: '🧪', label: 'Perfumery & Attar' };
+      case 'COSMETICS': return { icon: '💄', label: 'Cosmetics & Beauty' };
+      case 'RESTAURANT_CAFE': return { icon: '🍽️', label: 'Restaurant & Cafe' };
+      case 'PHARMACY': return { icon: '💊', label: 'Pharmacy & Medical' };
+      case 'WHOLESALE': return { icon: '📦', label: 'Wholesale & B2B' };
+      default: return { icon: '🏪', label: 'Retail Store' };
+    }
+  };
+  const bizBadge = getBusinessModelBadge(effectiveBusinessType);
+
+  const isMasterAdmin =
+    Boolean(isSuperAdmin) ||
+    Boolean(isImpersonating) ||
+    Boolean(localStorage.getItem('impersonatingFrom')) ||
+    (((user?.email || '').toLowerCase() === 'web.naveedkhan@gmail.com' || (user?.email || '').toLowerCase() === 'naveed@naveedpos.com') && !user?.tenantId);
 
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
@@ -44,6 +76,20 @@ const StoreLayout = () => {
   });
   const [activeBroadcast, setActiveBroadcast] = useState(null);
   const [isDismissed, setIsDismissed] = useState(false);
+  const [headerSearchQuery, setHeaderSearchQuery] = useState('');
+
+  const handleHeaderSearch = (e) => {
+    e.preventDefault();
+    const q = headerSearchQuery.trim();
+    if (!q) return;
+    if (location.pathname.startsWith('/pos')) {
+      window.dispatchEvent(new CustomEvent('pos-search-product', { detail: q }));
+    } else if (location.pathname.startsWith('/inventory')) {
+      window.dispatchEvent(new CustomEvent('inventory-search-product', { detail: q }));
+    } else {
+      navigate(`/pos?search=${encodeURIComponent(q)}`);
+    }
+  };
 
   // Check if current user is owner or admin (can see staff & billing)
   const isOwner =
@@ -234,21 +280,24 @@ const StoreLayout = () => {
       {/* 0. BANNERS: IMPERSONATION & SYSTEM BROADCAST                  */}
       {/* ------------------------------------------------------------- */}
       {isImpersonating && (
-        <div className="no-print bg-indigo-900 text-indigo-100 px-4 py-2 text-xs flex items-center justify-between border-b border-indigo-700 shadow-md z-50">
-          <div className="flex items-center space-x-2 font-medium">
-            <UserCheck className="w-4 h-4 text-indigo-300 animate-pulse" />
-            <span>
-              <strong>Support Impersonation Mode:</strong> You are viewing as Store Admin for{' '}
-              <strong className="underline underline-offset-2">{tenantName || 'Store'}</strong>.
+        <div className="no-print bg-indigo-900 text-indigo-100 px-3 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs flex items-center justify-between gap-2 border-b border-indigo-700 shadow-md z-50">
+          <div className="flex items-center space-x-1.5 sm:space-x-2 font-medium min-w-0">
+            <UserCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-indigo-300 animate-pulse flex-shrink-0" />
+            <span className="truncate">
+              <strong className="hidden sm:inline">Support Impersonation Mode: </strong>
+              <span className="hidden sm:inline">You are viewing as Store Admin for </span>
+              <span className="sm:hidden font-semibold">Admin View: </span>
+              <strong className="underline underline-offset-2">{tenantName || 'Store'}</strong>
             </span>
           </div>
 
           <button
             onClick={exitImpersonation}
-            className="px-3 py-1 bg-white text-indigo-900 hover:bg-indigo-50 font-bold rounded-lg text-xs shadow-xs transition flex items-center space-x-1 active:scale-95"
+            className="px-2.5 sm:px-3 py-1 bg-white text-indigo-900 hover:bg-indigo-50 font-bold rounded-lg text-[11px] sm:text-xs shadow-xs transition flex items-center space-x-1 active:scale-95 whitespace-nowrap flex-shrink-0"
           >
-            <span>Exit &amp; Return to Super Admin</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <span className="sm:hidden">Exit Admin</span>
+            <span className="hidden sm:inline">Exit &amp; Return to Super Admin</span>
+            <ArrowRight className="w-3 h-3 sm:w-3.5 sm:h-3.5 flex-shrink-0" />
           </button>
         </div>
       )}
@@ -284,43 +333,77 @@ const StoreLayout = () => {
       {/* ------------------------------------------------------------- */}
       {/* 1. UNIVERSAL TOP BAR (Desktop + Tablet + Mobile)              */}
       {/* ------------------------------------------------------------- */}
-      <header className="sticky top-0 z-40 backdrop-blur-xl bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 px-2.5 sm:px-4 py-2 flex items-center justify-between shadow-2xs select-none">
-        {/* Left: Sidebar Toggle Icon Button + Brand Logo + Title */}
-        <div className="flex items-center space-x-2 sm:space-x-3">
+      <header className="sticky top-0 z-40 w-full backdrop-blur-md bg-white/95 dark:bg-slate-950/95 border-b border-slate-200 dark:border-slate-800 px-2.5 sm:px-4 py-2 flex items-center justify-between gap-2 shadow-2xs select-none">
+        {/* Left: Sidebar Toggle Icon Button + Brand Logo + Title + Status Pill */}
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 lg:flex-initial">
           {/* THE PROMINENT SIDEBAR ICON IN THE TOP BAR */}
           <button
             type="button"
             onClick={handleToggleSidebar}
             aria-label="Toggle Navigation Sidebar (Ctrl+B)"
             title="Toggle Sidebar (Ctrl+B)"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 transition-all text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700/80 shadow-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className="min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center p-2 sm:p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 transition-all text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700/80 shadow-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 flex-shrink-0"
           >
             <Menu className="w-5 h-5" />
           </button>
 
           {/* Store Brand / Logo */}
-          <Link to="/dashboard" className="flex items-center space-x-2 group">
-            <div className="w-8.5 h-8.5 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center text-white shadow-md shadow-emerald-500/20 group-hover:scale-105 transition-transform flex-shrink-0">
-              <Store className="w-4.5 h-4.5" />
+          <Link to="/dashboard" className="flex items-center gap-2 group min-w-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center text-white shadow-md shadow-emerald-500/20 group-hover:scale-105 transition-transform flex-shrink-0">
+              <Store className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
             </div>
-            <div>
-              <span className="text-sm sm:text-base font-black tracking-tight text-slate-900 dark:text-white leading-tight block truncate max-w-[140px] sm:max-w-[220px]">
-                {tenantName || user?.tenantName || 'Al-Madina Super Store'}
-              </span>
-              <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-medium leading-none truncate">
-                {currentModuleLabel}
-              </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-sm sm:text-base font-black tracking-tight text-slate-900 dark:text-white leading-tight block truncate max-w-[140px] sm:max-w-[200px]">
+                  {tenantName || user?.tenantName || user?.storeName || 'My Store'}
+                </span>
+                {isTrial ? (
+                  <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 whitespace-nowrap flex-shrink-0">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
+                    14-Day Trial ({remainingDays}d)
+                  </span>
+                ) : (
+                  <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 whitespace-nowrap flex-shrink-0">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                    Active
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 mt-0.5">
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-medium leading-none truncate">
+                  {currentModuleLabel}
+                </span>
+                <span className="hidden md:inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md text-[9px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 whitespace-nowrap flex-shrink-0">
+                  <span>{bizBadge.icon}</span>
+                  <span>{bizBadge.label}</span>
+                </span>
+              </div>
             </div>
           </Link>
         </div>
 
-        {/* Center: Instant Shortcuts in the Software Header */}
-        <div className="flex items-center space-x-1.5 sm:space-x-2">
+        {/* Center: Quick Search & Instant Shortcuts in the Software Header */}
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+          {/* Quick Shoe / Article Search Input */}
+          <form
+            onSubmit={handleHeaderSearch}
+            className="hidden xl:flex items-center relative w-44 lg:w-56"
+          >
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none" />
+            <input
+              type="text"
+              value={headerSearchQuery}
+              onChange={(e) => setHeaderSearchQuery(e.target.value)}
+              placeholder="Quick search article / size..."
+              className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-xl bg-slate-100 hover:bg-slate-200/60 dark:bg-slate-900 dark:hover:bg-slate-850 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 transition-all"
+            />
+          </form>
+
           {/* 1. [+ POS Counter / Sale] */}
           <NavLink
             to="/pos"
             className={({ isActive }) =>
-              `min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-black transition-all flex items-center space-x-1.5 active:scale-95 shadow-xs ${
+              `h-9 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-black transition-all flex items-center space-x-1 sm:space-x-1.5 active:scale-95 shadow-xs whitespace-nowrap ${
                 isActive
                   ? 'bg-emerald-600 text-white shadow-emerald-600/30'
                   : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-300 dark:border-emerald-800'
@@ -328,7 +411,7 @@ const StoreLayout = () => {
             }
             title="Open POS Terminal (F2)"
           >
-            <ShoppingCart className="w-3.5 h-3.5" />
+            <ShoppingCart className="w-3.5 h-3.5 flex-shrink-0" />
             <span className="hidden sm:inline">+ New Sale</span>
             <span className="sm:hidden">POS</span>
             {totalItemCount > 0 && (
@@ -351,12 +434,11 @@ const StoreLayout = () => {
                 setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-product')), 60);
               }
             }}
-            className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 active:scale-95 transition-all flex items-center space-x-1.5"
+            className="hidden sm:flex h-9 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 active:scale-95 transition-all items-center space-x-1.5 whitespace-nowrap"
             title="Add New Product to Inventory Catalog"
           >
             <Package className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
-            <span className="hidden sm:inline">+ Add Product</span>
-            <span className="sm:hidden">+ Item</span>
+            <span>+ Add Product</span>
           </button>
 
           {/* 3. [+ Add Khata Customer] */}
@@ -370,7 +452,7 @@ const StoreLayout = () => {
                 setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-customer')), 60);
               }
             }}
-            className="hidden sm:flex min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800/80 active:scale-95 transition-all items-center space-x-1.5"
+            className="hidden md:flex h-9 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800/80 active:scale-95 transition-all items-center space-x-1.5 whitespace-nowrap"
             title="Register New Customer in Khata Ledger"
           >
             <BookOpen className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
@@ -381,7 +463,7 @@ const StoreLayout = () => {
           <NavLink
             to="/sales"
             className={({ isActive }) =>
-              `hidden md:flex min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-all items-center space-x-1.5 active:scale-95 ${
+              `hidden lg:flex h-9 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-all items-center space-x-1.5 active:scale-95 whitespace-nowrap ${
                 isActive
                   ? 'bg-purple-600 text-white shadow-purple-600/30'
                   : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
@@ -394,13 +476,27 @@ const StoreLayout = () => {
           </NavLink>
         </div>
 
-        {/* Right Actions: Trial Countdown Badge + Theme Toggle + User Menu */}
-        <div className="flex items-center space-x-1.5 sm:space-x-2">
+        {/* Right Actions: Trial Countdown Badge + Super Admin Button + Theme Toggle + User Menu */}
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+          {/* Prominent Open Super Admin Console Switcher for Master Admin */}
+          {isMasterAdmin && (
+            <Link
+              to="/super-admin"
+              className="h-9 px-2 sm:px-3 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-[11px] sm:text-xs font-black shadow-md shadow-indigo-600/30 transition-all flex items-center space-x-1 sm:space-x-1.5 active:scale-95 ring-1 ring-white/20 whitespace-nowrap"
+              title="Open Super Admin Platform Console"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-indigo-200 flex-shrink-0" />
+              <span className="hidden lg:inline">Open Super Admin Console</span>
+              <span className="hidden sm:inline lg:hidden">Super Admin</span>
+              <span className="sm:hidden">Admin</span>
+            </Link>
+          )}
+
           {/* Subtle 14-Day Free Trial Countdown Badge */}
           {isTrial && (
             <Link
               to="/billing"
-              className="hidden lg:flex px-2.5 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-bold transition items-center space-x-1.5 min-h-[38px] active:scale-95"
+              className="hidden lg:flex h-9 px-2.5 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-bold transition items-center space-x-1.5 active:scale-95 whitespace-nowrap"
               title="14-Day Free Trial Active. Click to Upgrade Plan"
             >
               <Zap className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
@@ -408,20 +504,28 @@ const StoreLayout = () => {
             </Link>
           )}
 
-          {/* Theme Toggle (Light / Dark Mode) */}
-          <ThemeToggle />
+          {/* PWA Direct Installation Prompt (Desktop Header; available inside Mobile Drawer on phones) */}
+          <div className="hidden md:flex">
+            <InstallAppButton />
+          </div>
 
-          {/* User Sign Out */}
+          {/* Real-Time Connectivity & Offline Sync Status */}
+          <OfflineStatusIndicator />
+
+          {/* Theme Toggle (Light / Dark Mode) */}
+          <ThemeToggle className="!min-h-[36px] !min-w-[36px] h-9 w-9 sm:h-auto sm:w-auto justify-center" />
+
+          {/* User Sign Out (Desktop/Tablet Header; available inside Mobile Drawer on phones) */}
           <button
             onClick={() => {
               logout();
               navigate('/login', { replace: true });
             }}
-            className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-900/40 transition flex items-center space-x-1 active:scale-95 min-h-[38px]"
+            className="hidden sm:flex h-9 px-2.5 py-1.5 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-900/40 transition items-center space-x-1 active:scale-95 whitespace-nowrap"
             title="Sign Out"
           >
             <LogOut className="w-4 h-4" />
-            <span className="hidden sm:inline">Logout</span>
+            <span className="hidden md:inline">Logout</span>
           </button>
         </div>
       </header>
@@ -506,6 +610,13 @@ const StoreLayout = () => {
             })}
           </nav>
 
+          {/* Sidebar Install App Prompt */}
+          {!isSidebarCollapsed && (
+            <div className="px-2 mb-2">
+              <InstallAppButton variant="sidebar" />
+            </div>
+          )}
+
           {/* Sidebar Footer: Trial badge & cashier indicator */}
           {!isSidebarCollapsed && (
             <div className="p-3 m-2 rounded-2xl bg-slate-100/80 dark:bg-slate-850/60 border border-slate-200/80 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 space-y-1.5">
@@ -556,7 +667,7 @@ const StoreLayout = () => {
               </div>
               <div>
                 <span className="text-sm font-black tracking-tight text-slate-900 dark:text-white leading-tight block truncate max-w-[160px]">
-                  {tenantName || user?.tenantName || 'Al-Madina Super Store'}
+                  {tenantName || user?.tenantName || user?.storeName || 'My Store'}
                 </span>
                 <span className="text-[10px] text-slate-400 block font-medium">
                   {user?.role === 'CASHIER' ? 'Cashier Terminal' : 'Retail Management'}
@@ -585,7 +696,7 @@ const StoreLayout = () => {
                   end={item.end}
                   onClick={() => setIsMobileOpen(false)}
                   className={({ isActive }) =>
-                    `flex items-center space-x-3 px-3.5 py-3 rounded-xl text-xs font-bold transition-all min-tap ${
+                    `flex items-center space-x-3 px-3.5 py-3 rounded-xl text-xs font-bold transition-all min-h-[44px] active:scale-[0.97] ${
                       isActive
                         ? item.isPrimaryAction
                           ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-600/30'
@@ -612,6 +723,7 @@ const StoreLayout = () => {
 
           {/* Mobile Drawer Footer */}
           <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-850 space-y-3">
+            <InstallAppButton variant="sidebar" />
             {isTrial && (
               <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs flex items-center justify-between">
                 <span className="font-bold text-amber-700 dark:text-amber-300">14-Day Free Trial</span>
@@ -630,7 +742,7 @@ const StoreLayout = () => {
                 logout();
                 navigate('/login', { replace: true });
               }}
-              className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/40 hover:bg-rose-100 transition flex items-center justify-center space-x-2 min-tap"
+              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/40 hover:bg-rose-100 transition flex items-center justify-center space-x-2 active:scale-[0.97]"
             >
               <LogOut className="w-4 h-4" />
               <span>Sign Out of Store</span>
@@ -641,7 +753,7 @@ const StoreLayout = () => {
         {/* ------------------------------------------------------------- */}
         {/* 3. MAIN OUTLET CONTENT AREA                                   */}
         {/* ------------------------------------------------------------- */}
-        <main className="flex-1 flex flex-col overflow-y-auto bg-slate-50 dark:bg-slate-950 focus:outline-none pb-16 lg:pb-0">
+        <main className="flex-1 flex flex-col overflow-y-auto overflow-x-hidden w-full min-w-0 bg-slate-50 dark:bg-slate-950 focus:outline-none pb-16 lg:pb-0">
           <ErrorBoundary>
             <Outlet />
           </ErrorBoundary>

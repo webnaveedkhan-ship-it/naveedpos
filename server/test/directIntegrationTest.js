@@ -13,6 +13,7 @@ const tenantController = require('../src/controllers/tenantController');
 const khataController = require('../src/controllers/khataController');
 const orderController = require('../src/controllers/orderController');
 const productController = require('../src/controllers/productController');
+const reportController = require('../src/controllers/reportController');
 const tenantGuard = require('../src/middleware/tenantGuard');
 
 // Mock response builder
@@ -74,9 +75,28 @@ async function runDirectTests() {
     await authController.login(superReq, superRes);
 
     assert(superRes.statusCode === 200, 'Super admin login successful with HTTP 200');
-    assert(superRes.data.user.role === 'SUPER_ADMIN', 'User role is SUPER_ADMIN');
-    assert(superRes.data.user.tenantId === null, 'Super admin tenantId is null (global scope)');
-    const superUser = superRes.data.user;
+    let superUser;
+    if (superRes.data?.requireOtp) {
+      assert(superRes.data.requireOtp === true, 'Super admin requires OTP verification');
+      const verifyRes = createMockRes();
+      await authController.verifyOtp(
+        {
+          body: {
+            email: superRes.data.email,
+            otp: superRes.data.devOtp,
+            otpToken: superRes.data.otpToken,
+          },
+        },
+        verifyRes
+      );
+      assert(verifyRes.statusCode === 200, 'OTP verified successfully with HTTP 200');
+      superUser = verifyRes.data.user;
+    } else {
+      superUser = superRes.data.user;
+    }
+
+    assert(superUser?.role === 'SUPER_ADMIN', 'User role is SUPER_ADMIN');
+    assert(superUser?.tenantId === null, 'Super admin tenantId is null (global scope)');
 
     // ------------------------------------------------------------------------
     // 2. Super Admin SaaS Platform Metrics
@@ -368,6 +388,35 @@ async function runDirectTests() {
       reactivatedNext = true;
     });
     assert(reactivatedNext === true, 'TenantGuard permitted access immediately upon reactivation');
+
+    console.log('\n[Test 13] Dashboard Metrics & Hourly Sales Velocity Timeseries Aggregation');
+    const dashMetricsReq = {
+      user: storeUser,
+      query: { period: 'today' },
+    };
+    const dashMetricsRes = createMockRes();
+    await reportController.getDashboardMetrics(dashMetricsReq, dashMetricsRes, (err) => {
+      if (err) throw err;
+    });
+
+    assert(dashMetricsRes.statusCode === 200, 'Dashboard metrics returned HTTP 200');
+    assert(Array.isArray(dashMetricsRes.data.timeseries), 'Timeseries array is returned');
+    assert(dashMetricsRes.data.timeseries.length === 8, 'Timeseries has 8 hourly slots covering retail day');
+    assert(Array.isArray(dashMetricsRes.data.sevenDayTrend), '7-day sales trajectory array is returned');
+    assert(dashMetricsRes.data.sevenDayTrend.length === 7, '7-day trend contains 7 daily performance points');
+    assert(dashMetricsRes.data.summary.totalSales > 0, `Total sales calculated: Rs. ${dashMetricsRes.data.summary.totalSales}`);
+    assert(dashMetricsRes.data.summary.totalReceivable > 0, `Market Khata receivable tracked: Rs. ${dashMetricsRes.data.summary.totalReceivable}`);
+    assert(dashMetricsRes.data.timeseries.some((s) => s.isPeak), 'Peak retail hour slot identified');
+
+    const weekMetricsReq = {
+      user: storeUser,
+      query: { period: 'this_week' },
+    };
+    const weekMetricsRes = createMockRes();
+    await reportController.getDashboardMetrics(weekMetricsReq, weekMetricsRes, (err) => {
+      if (err) throw err;
+    });
+    assert(weekMetricsRes.data.timeseries.length === 7, 'Weekly trajectory has 7 day slots (Mon-Sun)');
 
     console.log('\n======================================================================');
     console.log(`🎉 TEST SUMMARY: ${passed} PASSED, ${failed} FAILED`);

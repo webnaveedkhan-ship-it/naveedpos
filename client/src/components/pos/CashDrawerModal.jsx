@@ -210,7 +210,7 @@ export default function CashDrawerModal({ isOpen, onClose }) {
           </div>
 
           <button
-            onClick={onClose}
+            onClick={() => onClose && onClose()}
             className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition-all"
           >
             <X className="w-5 h-5" />
@@ -235,7 +235,7 @@ export default function CashDrawerModal({ isOpen, onClose }) {
             <div className="pt-2">
               <Link
                 to="/settings/billing"
-                onClick={onClose}
+                onClick={() => onClose && onClose()}
                 className="inline-flex items-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl transition-all shadow-md shadow-emerald-600/20 text-sm"
               >
                 <span>Upgrade Your Subscription</span>
@@ -296,7 +296,7 @@ export default function CashDrawerModal({ isOpen, onClose }) {
                     </span>
                     <button
                       type="button"
-                      onClick={fetchTodaySummary}
+                      onClick={() => fetchTodaySummary()}
                       className="text-[11px] text-indigo-600 hover:text-indigo-700 flex items-center gap-1 font-medium"
                     >
                       <RefreshCw className="w-3 h-3" />
@@ -467,7 +467,7 @@ export default function CashDrawerModal({ isOpen, onClose }) {
                 <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-100 dark:border-slate-700">
                   <button
                     type="button"
-                    onClick={onClose}
+                    onClick={() => onClose && onClose()}
                     className="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-800 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700 transition-all"
                   >
                     Cancel

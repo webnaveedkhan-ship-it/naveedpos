@@ -9,6 +9,7 @@ const {
   deleteTenant,
   getPlatformStats,
   getMyTenantBilling,
+  getOfficialPaymentAccounts,
   submitSubscriptionPayment,
   getSubscriptionPayments,
   approveSubscriptionPayment,
@@ -22,9 +23,22 @@ const upload = require('../middleware/uploadMiddleware');
 // ==========================================
 // View own store billing, days left, payments
 router.get('/billing', protect, getMyTenantBilling);
+router.get('/payment-accounts', protect, getOfficialPaymentAccounts);
 
-// Submit payment verification proof (TID, receipt URL, or uploaded receipt slip file)
-router.post('/billing/payment', protect, upload.single('file'), submitSubscriptionPayment);
+// Submit payment verification proof (TID, receipt URL, base64, or uploaded receipt slip file)
+router.post(
+  '/billing/payment',
+  protect,
+  (req, res, next) => {
+    upload.any()(req, res, (err) => {
+      if (err) {
+        console.warn('Multer upload warning on /billing/payment:', err.message);
+      }
+      next();
+    });
+  },
+  submitSubscriptionPayment
+);
 
 // ==========================================
 // SUPER ADMIN ONLY ENDPOINTS

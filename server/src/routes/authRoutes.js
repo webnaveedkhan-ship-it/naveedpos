@@ -3,12 +3,15 @@ const router = express.Router();
 const rateLimit = require('express-rate-limit');
 const {
   login,
+  verifyOtp,
+  resendOtp,
   register,
   registerStoreAndTrial,
   impersonateTenant,
   identifyStore,
   getMe,
   updateBusinessType,
+  updatePassword,
   logout,
 } = require('../controllers/authController');
 const { protect, authorize } = require('../middleware/authMiddleware');
@@ -67,12 +70,15 @@ const sanitizeAuthInput = (req, res, next) => {
 };
 
 router.post('/login', authLimiter, sanitizeAuthInput, login);
+router.post('/verify-otp', authLimiter, sanitizeAuthInput, verifyOtp);
+router.post('/resend-otp', authLimiter, sanitizeAuthInput, resendOtp);
 router.post('/identify-store', authLimiter, sanitizeAuthInput, identifyStore);
 router.post('/register', authLimiter, sanitizeAuthInput, register);
 router.post('/register-trial', authLimiter, sanitizeAuthInput, registerStoreAndTrial);
 router.post('/impersonate/:tenantId', protect, authorize('SUPER_ADMIN'), impersonateTenant);
 router.get('/me', protect, getMe);
 router.put('/business-type', protect, updateBusinessType);
+router.put('/update-password', protect, updatePassword);
 router.post('/logout', logout);
 
 module.exports = router;

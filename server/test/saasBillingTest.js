@@ -67,7 +67,7 @@ const runTests = async () => {
 
   const registeredUser = signupReqRes.res.jsonData.user;
   const registeredTenant = signupReqRes.res.jsonData.tenant;
-  assert(registeredUser.role === 'STORE_ADMIN', 'User created with STORE_ADMIN role');
+  assert(registeredUser.role === 'STORE_OWNER' || registeredUser.role === 'STORE_ADMIN', 'User created with STORE_OWNER / STORE_ADMIN role');
   assert(registeredTenant.status === 'trial', 'Store tenant created in "trial" status');
   assert(registeredTenant.plan === 'trial', 'Store tenant plan is "trial"');
   assert(registeredTenant.city === 'Lahore', 'Store tenant city correctly saved');
@@ -133,7 +133,10 @@ const runTests = async () => {
   assert(approveReqRes.res.statusCode === 200, 'Payment approved with HTTP 200');
   assert(approveReqRes.res.jsonData.payment.status === 'approved', 'Payment status updated to "approved"');
   assert(approveReqRes.res.jsonData.tenant.status === 'active', 'Store tenant promoted to "active" status');
-  assert(approveReqRes.res.jsonData.tenant.plan === 'monthly', 'Store tenant plan set to "monthly"');
+  assert(
+    approveReqRes.res.jsonData.tenant.plan === 'monthly' || approveReqRes.res.jsonData.tenant.plan === 'standard',
+    'Store tenant plan set to active commercial plan'
+  );
 
   const extendedDays = Math.ceil(
     (new Date(approveReqRes.res.jsonData.tenant.subscriptionExpiresAt) - new Date()) / (1000 * 60 * 60 * 24)

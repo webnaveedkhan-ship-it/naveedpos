@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Tenant = require('../models/Tenant');
 const User = require('../models/User');
 const Order = require('../models/Order');
@@ -8,13 +9,16 @@ const bcrypt = require('bcryptjs');
 const memoryStore = require('../config/memoryStore');
 const { SUBSCRIPTION_PLANS, MODULE_PLANS, getPlanLimits } = require('../config/plans');
 const { uploadToCloud } = require('../services/cloudStorageService');
+const { extractPaymentAccounts, loadPlatformSettings } = require('../utils/platformSettingsHelper');
+
+const isMemoryMode = () => Boolean(global.useMemoryStore || !mongoose.connection || mongoose.connection.readyState !== 1);
 
 // @desc    Get all tenants with subscriber metrics (Super Admin only)
 // @route   GET /api/tenants
 // @access  Private (SUPER_ADMIN)
 const getTenants = async (req, res, next) => {
   try {
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const tenantsWithStats = memoryStore.tenants.map((t) => {
         const usersCount = memoryStore.users.filter((u) => u.tenantId === t._id).length;
         const productsCount = memoryStore.products.filter((p) => p.tenantId === t._id).length;
@@ -26,6 +30,10 @@ const getTenants = async (req, res, next) => {
 
         return {
           ...t,
+          storeName: t.storeName || t.name,
+          ownerName: t.ownerName || '',
+          businessType: t.businessType || 'GENERAL_STORE',
+          trialEndsAt: t.trialEndsAt || t.subscriptionExpiresAt,
           planLimits: t.planLimits || getPlanLimits(t.plan),
           usersCount,
           productsCount,
@@ -55,8 +63,26 @@ const getTenants = async (req, res, next) => {
           ? Math.max(0, Math.ceil((new Date(t.subscriptionExpiresAt) - new Date()) / (1000 * 60 * 60 * 24)))
           : 0;
 
+        let ownerName = tenantObj.ownerName || '';
+        let ownerEmail = tenantObj.ownerEmail || tenantObj.email || '';
+        let businessType = tenantObj.businessType || '';
+
+        if (!ownerName || !businessType) {
+          const ownerUser = await User.findOne({ tenantId: t._id, role: 'STORE_OWNER' });
+          if (ownerUser) {
+            if (!ownerName) ownerName = ownerUser.name || '';
+            if (!ownerEmail) ownerEmail = ownerUser.email || '';
+            if (!businessType) businessType = ownerUser.businessType || '';
+          }
+        }
+
         return {
           ...tenantObj,
+          storeName: tenantObj.storeName || tenantObj.name,
+          ownerName,
+          ownerEmail,
+          businessType: businessType || 'GENERAL_STORE',
+          trialEndsAt: tenantObj.trialEndsAt || tenantObj.subscriptionExpiresAt,
           planLimits: t.planLimits || getPlanLimits(t.plan),
           usersCount,
           productsCount,
@@ -82,17 +108,19 @@ const getTenants = async (req, res, next) => {
 // @access  Private (SUPER_ADMIN)
 const createTenant = async (req, res, next) => {
   try {
+    const name = (req.body.name || req.body.storeName || req.body.shopName || '').trim();
     const {
-      name,
       slug,
-      ownerName,
-      ownerEmail,
-      ownerPassword,
       phone,
       city = 'Islamabad',
       address,
       subscriptionMonths = 12,
+      businessType = 'GENERAL_STORE',
     } = req.body;
+
+    const ownerEmail = (req.body.ownerEmail || req.body.email || '').trim();
+    const ownerPassword = (req.body.ownerPassword || req.body.password || '').trim();
+    const ownerName = (req.body.ownerName || req.body.name || name || 'Store Owner').trim();
 
     if (!name || !ownerEmail || !ownerPassword) {
       return res.status(400).json({
@@ -109,7 +137,12 @@ const createTenant = async (req, res, next) => {
     const expiryDate = new Date();
     expiryDate.setMonth(expiryDate.getMonth() + Number(subscriptionMonths));
 
-    if (global.useMemoryStore) {
+    let normalizedBusinessType = (businessType || 'GENERAL_STORE').toUpperCase().trim();
+    if (['RESTAURANT', 'CAFE', 'FOOD', 'FAST_FOOD'].includes(normalizedBusinessType)) {
+      normalizedBusinessType = 'RESTAURANT_CAFE';
+    }
+
+    if (isMemoryMode()) {
       const slugExists = memoryStore.tenants.find((t) => t.slug === sanitizedSlug);
       if (slugExists) {
         return res.status(400).json({
@@ -122,12 +155,15 @@ const createTenant = async (req, res, next) => {
       const newTenant = {
         _id: tenantId,
         name,
+        storeName: name,
+        ownerName: ownerName || `${name} Owner`,
         slug: sanitizedSlug,
         ownerEmail: ownerEmail.toLowerCase(),
         phone: phone || '',
         city,
         status: 'active',
         plan: Number(subscriptionMonths) >= 12 ? 'yearly' : 'monthly',
+        businessType: normalizedBusinessType,
         subscriptionExpiresAt: expiryDate,
         maxUsers: 5,
         maxProducts: 1000,
@@ -152,7 +188,8 @@ const createTenant = async (req, res, next) => {
         email: ownerEmail.toLowerCase(),
         password: hashedPassword,
         tenantId,
-        role: 'STORE_ADMIN',
+        role: 'STORE_OWNER',
+        businessType: normalizedBusinessType,
         phone: phone || '',
         status: 'active',
         isActive: true,
@@ -168,6 +205,16 @@ const createTenant = async (req, res, next) => {
         success: true,
         message: `Store "${name}" created successfully with Store Admin credentials.`,
         tenant: newTenant,
+        credentials: {
+          storeName: newTenant.name,
+          ownerName: newAdmin.name,
+          email: newAdmin.email,
+          phone: newAdmin.phone,
+          password: ownerPassword,
+          role: newAdmin.role,
+          businessType: normalizedBusinessType,
+          plan: newTenant.plan,
+        },
       });
     }
 
@@ -182,12 +229,14 @@ const createTenant = async (req, res, next) => {
 
     const tenant = await Tenant.create({
       name,
+      ownerName: ownerName || `${name} Owner`,
       slug: sanitizedSlug,
       ownerEmail: ownerEmail.toLowerCase(),
       phone: phone || '',
       city,
       status: 'active',
       plan: Number(subscriptionMonths) >= 12 ? 'yearly' : 'monthly',
+      businessType: normalizedBusinessType,
       subscriptionExpiresAt: expiryDate,
       settings: {
         currency: 'PKR',
@@ -200,19 +249,32 @@ const createTenant = async (req, res, next) => {
       },
     });
 
-    await User.create({
+    const user = await User.create({
       name: ownerName || `${name} Owner`,
       email: ownerEmail.toLowerCase(),
       password: ownerPassword,
       tenantId: tenant._id,
-      role: 'STORE_ADMIN',
+      role: 'STORE_OWNER',
+      businessType: normalizedBusinessType,
       phone: phone || '',
+      status: 'active',
+      isActive: true,
     });
 
     res.status(201).json({
       success: true,
       message: `Store "${name}" created successfully with Store Admin credentials.`,
       tenant,
+      credentials: {
+        storeName: tenant.name,
+        ownerName: user.name,
+        email: user.email,
+        phone: user.phone,
+        password: ownerPassword,
+        role: user.role,
+        businessType: normalizedBusinessType,
+        plan: tenant.plan,
+      },
     });
   } catch (error) {
     next(error);
@@ -229,7 +291,7 @@ const toggleTenantStatus = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Invalid status' });
     }
 
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const tenant = memoryStore.tenants.find((t) => t._id === req.params.id);
       if (!tenant) return res.status(404).json({ success: false, message: 'Tenant not found' });
       tenant.status = status;
@@ -262,7 +324,7 @@ const extendSubscription = async (req, res, next) => {
   try {
     const { days = 30 } = req.body;
 
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const tenant = memoryStore.tenants.find((t) => t._id === req.params.id);
       if (!tenant) return res.status(404).json({ success: false, message: 'Tenant not found' });
 
@@ -308,30 +370,39 @@ const extendSubscription = async (req, res, next) => {
 // @access  Private (SUPER_ADMIN)
 const updateTenantPlan = async (req, res, next) => {
   try {
-    const { plan, extendDays } = req.body;
+    const { plan, tierId, expiryDate, extendDays } = req.body;
     const normalizedPlan = (plan || '').toLowerCase();
+    
+    const allModulePlanIds = [];
+    Object.values(MODULE_PLANS).forEach((group) => {
+      (group || []).forEach((p) => {
+        if (p?.id) allModulePlanIds.push(p.id.toLowerCase());
+      });
+    });
+
     const allowedPlans = [
       'trial', 'basic', 'standard', 'premium', 'monthly', 'yearly',
-      'footwear_starter', 'footwear_pro', 'footwear_enterprise',
-      'garments_starter', 'garments_pro', 'garments_enterprise',
-      'supermart_starter', 'supermart_pro', 'supermart_enterprise',
-      'perfume_starter', 'perfume_pro', 'perfume_enterprise'
+      ...allModulePlanIds
     ];
     if (!allowedPlans.includes(normalizedPlan)) {
       return res.status(400).json({ success: false, message: 'Invalid subscription plan specified' });
     }
 
-    const limits = getPlanLimits(normalizedPlan);
-
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const tenant = memoryStore.tenants.find((t) => t._id === req.params.id);
       if (!tenant) return res.status(404).json({ success: false, message: 'Tenant store not found' });
 
+      const limits = getPlanLimits(normalizedPlan, tenant.businessType);
       tenant.plan = normalizedPlan;
+      tenant.tierId = tierId || normalizedPlan;
       tenant.planLimits = limits;
-      tenant.status = 'active';
+      tenant.status = normalizedPlan === 'trial' ? 'trial' : 'active';
 
-      if (extendDays && Number(extendDays) > 0) {
+      if (expiryDate) {
+        tenant.subscriptionExpiresAt = new Date(expiryDate);
+      } else if (normalizedPlan === 'trial') {
+        tenant.subscriptionExpiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+      } else if (extendDays && Number(extendDays) > 0) {
         const currentExpiry = new Date(tenant.subscriptionExpiresAt) > new Date()
           ? new Date(tenant.subscriptionExpiresAt)
           : new Date();
@@ -341,7 +412,7 @@ const updateTenantPlan = async (req, res, next) => {
 
       return res.status(200).json({
         success: true,
-        message: `Store plan updated to ${SUBSCRIPTION_PLANS[normalizedPlan]?.name || normalizedPlan}. Limits synchronized.`,
+        message: `Store plan updated to ${SUBSCRIPTION_PLANS[normalizedPlan]?.name || normalizedPlan.toUpperCase()}. Limits synchronized.`,
         tenant,
       });
     }
@@ -349,11 +420,17 @@ const updateTenantPlan = async (req, res, next) => {
     const tenant = await Tenant.findById(req.params.id);
     if (!tenant) return res.status(404).json({ success: false, message: 'Tenant store not found' });
 
+    const limits = getPlanLimits(normalizedPlan, tenant.businessType);
     tenant.plan = normalizedPlan;
+    tenant.tierId = tierId || normalizedPlan;
     tenant.planLimits = limits;
-    tenant.status = 'active';
+    tenant.status = normalizedPlan === 'trial' ? 'trial' : 'active';
 
-    if (extendDays && Number(extendDays) > 0) {
+    if (expiryDate) {
+      tenant.subscriptionExpiresAt = new Date(expiryDate);
+    } else if (normalizedPlan === 'trial') {
+      tenant.subscriptionExpiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+    } else if (extendDays && Number(extendDays) > 0) {
       const currentExpiry = new Date(tenant.subscriptionExpiresAt) > new Date()
         ? new Date(tenant.subscriptionExpiresAt)
         : new Date();
@@ -365,7 +442,7 @@ const updateTenantPlan = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
-      message: `Store plan updated to ${SUBSCRIPTION_PLANS[normalizedPlan]?.name || normalizedPlan}. Limits synchronized.`,
+      message: `Store plan updated to ${SUBSCRIPTION_PLANS[normalizedPlan]?.name || normalizedPlan.toUpperCase()}. Limits synchronized.`,
       tenant,
     });
   } catch (error) {
@@ -380,7 +457,7 @@ const deleteTenant = async (req, res, next) => {
   try {
     const tenantId = req.params.id;
 
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const idx = memoryStore.tenants.findIndex((t) => t._id === tenantId);
       if (idx === -1) {
         return res.status(404).json({ success: false, message: 'Tenant not found' });
@@ -421,7 +498,7 @@ const deleteTenant = async (req, res, next) => {
 // @access  Private (SUPER_ADMIN)
 const getPlatformStats = async (req, res, next) => {
   try {
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const totalTenants = memoryStore.tenants.length;
       const activeTenants = memoryStore.tenants.filter((t) => t.status === 'active').length;
       const trialTenants = memoryStore.tenants.filter((t) => t.status === 'trial').length;
@@ -499,7 +576,19 @@ const getPlatformStats = async (req, res, next) => {
 // @access  Private (STORE_ADMIN)
 const getMyTenantBilling = async (req, res, next) => {
   try {
-    const tenantId = req.user.tenantId;
+    let tenantId = req.user.tenantId;
+
+    if (!tenantId && (req.user.role === 'SUPER_ADMIN' || req.user.role === 'SUPERADMIN')) {
+      const impersonated = req.headers['x-tenant-id'] || req.query.tenantId;
+      if (impersonated) {
+        tenantId = impersonated;
+      } else if (isMemoryMode()) {
+        tenantId = (memoryStore.tenants && memoryStore.tenants[0]?._id) || 'tenant_1';
+      } else {
+        const firstTenant = await Tenant.findOne();
+        tenantId = firstTenant ? firstTenant._id : null;
+      }
+    }
 
     if (!tenantId) {
       return res.status(403).json({ success: false, message: 'No store tenant associated with user.' });
@@ -508,12 +597,15 @@ const getMyTenantBilling = async (req, res, next) => {
     let tenant;
     let payments = [];
 
-    if (global.useMemoryStore) {
-      tenant = memoryStore.tenants.find((t) => t._id === tenantId);
+    if (isMemoryMode()) {
+      tenant = (memoryStore.tenants || []).find((t) => t._id === tenantId || String(t._id) === String(tenantId));
+      if (!tenant) {
+        tenant = (memoryStore.tenants || [])[0];
+      }
       if (!tenant) return res.status(404).json({ success: false, message: 'Tenant not found' });
 
-      payments = memoryStore.subscriptionPayments
-        .filter((p) => p.tenantId === tenantId)
+      payments = (memoryStore.subscriptionPayments || [])
+        .filter((p) => p.tenantId === tenantId || String(p.tenantId) === String(tenant._id))
         .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     } else {
       tenant = await Tenant.findById(tenantId);
@@ -530,7 +622,7 @@ const getMyTenantBilling = async (req, res, next) => {
     let productsCount = 0;
     let khataCustomersCount = 0;
 
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       productsCount = (memoryStore.products || []).filter((p) => p.tenantId === tenantId).length;
       khataCustomersCount = (memoryStore.khatas || []).filter((k) => k.tenantId === tenantId).length;
     } else {
@@ -541,6 +633,8 @@ const getMyTenantBilling = async (req, res, next) => {
     }
 
     const limits = tenant.planLimits || getPlanLimits(tenant.plan);
+    const platformSettings = await loadPlatformSettings();
+    const paymentAccounts = extractPaymentAccounts(platformSettings);
 
     res.status(200).json({
       success: true,
@@ -562,7 +656,24 @@ const getMyTenantBilling = async (req, res, next) => {
         daysRemaining,
         isExpired,
         payments,
+        paymentAccounts,
       },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get official receiving payment accounts configured in Platform Settings
+// @route   GET /api/tenants/payment-accounts
+// @access  Private (Authenticated Store/Super Admin)
+const getOfficialPaymentAccounts = async (req, res, next) => {
+  try {
+    const platformSettings = await loadPlatformSettings();
+    const paymentAccounts = extractPaymentAccounts(platformSettings);
+    res.status(200).json({
+      success: true,
+      paymentAccounts,
     });
   } catch (error) {
     next(error);
@@ -575,32 +686,46 @@ const getMyTenantBilling = async (req, res, next) => {
 const submitSubscriptionPayment = async (req, res, next) => {
   try {
     const tenantId = req.user.tenantId;
-    const { amount, billingCycle = 'monthly', paymentMethod = 'JAZZCASH', transactionId, receiptUrl = '' } = req.body;
+    const rawAmount = req.body.amount || req.body.amountPaid;
+    const billingCycle = req.body.billingCycle || req.body.cycle || 'monthly';
+    const paymentMethod = req.body.paymentMethod || req.body.method || 'JAZZCASH';
+    const transactionId = (req.body.transactionId || req.body.tid || req.body.reference || '').trim();
+    const targetPlan = req.body.targetPlan || req.body.planId || req.body.plan || 'standard';
+    const planName = req.body.planName || req.body.targetPlanName || '';
 
-    if (!amount || !transactionId) {
+    if (!rawAmount || !transactionId) {
       return res.status(400).json({
         success: false,
         message: 'Amount and Transaction ID / Reference are required.',
       });
     }
 
-    let finalReceiptUrl = (receiptUrl || '').trim();
-    if (req.file) {
-      const uploaded = await uploadToCloud(req.file.buffer, req.file.originalname, req.file.mimetype, 'receipts');
+    const uploadedFile = req.file || (req.files && req.files[0]);
+    let finalReceiptUrl = (
+      req.body.receiptUrl ||
+      req.body.receiptImage ||
+      req.body.receiptImageUrl ||
+      req.body.screenshot ||
+      req.body.proof ||
+      ''
+    ).trim();
+
+    if (uploadedFile) {
+      const uploaded = await uploadToCloud(uploadedFile.buffer, uploadedFile.originalname, uploadedFile.mimetype, 'receipts');
       finalReceiptUrl = uploaded.url;
-    }
-    if (!finalReceiptUrl) {
-      finalReceiptUrl = 'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?w=600&auto=format&fit=crop';
+    } else if (finalReceiptUrl.startsWith('data:image')) {
+      const uploaded = await uploadToCloud(finalReceiptUrl, 'pasted_receipt.png', 'image/png', 'receipts');
+      finalReceiptUrl = uploaded.url;
     }
 
     let tenantName = 'Retail Store';
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const t = memoryStore.tenants.find((item) => item._id === tenantId);
       if (t) tenantName = t.name;
 
       // Check if transaction ID duplicate
       const duplicate = memoryStore.subscriptionPayments.find(
-        (p) => p.transactionId.toLowerCase() === transactionId.trim().toLowerCase()
+        (p) => (p.transactionId || '').toLowerCase() === transactionId.toLowerCase()
       );
       if (duplicate) {
         return res.status(400).json({
@@ -613,11 +738,16 @@ const submitSubscriptionPayment = async (req, res, next) => {
         _id: `sub_pay_${Date.now()}`,
         tenantId,
         storeName: tenantName,
-        amount: Number(amount),
+        plan: targetPlan,
+        planId: targetPlan,
+        targetPlan: targetPlan,
+        planName: planName || targetPlan,
+        amount: Number(rawAmount),
         billingCycle,
         paymentMethod,
-        transactionId: transactionId.trim(),
+        transactionId,
         receiptUrl: finalReceiptUrl,
+        receiptImageUrl: finalReceiptUrl,
         status: 'pending',
         rejectionReason: '',
         submittedBy: req.user._id,
@@ -641,7 +771,7 @@ const submitSubscriptionPayment = async (req, res, next) => {
     const tenant = await Tenant.findById(tenantId);
     if (!tenant) return res.status(404).json({ success: false, message: 'Tenant not found.' });
 
-    const existingTx = await SubscriptionPayment.findOne({ transactionId: transactionId.trim() });
+    const existingTx = await SubscriptionPayment.findOne({ transactionId });
     if (existingTx) {
       return res.status(400).json({
         success: false,
@@ -652,11 +782,16 @@ const submitSubscriptionPayment = async (req, res, next) => {
     const payment = await SubscriptionPayment.create({
       tenantId,
       storeName: tenant.name,
-      amount: Number(amount),
+      plan: targetPlan,
+      planId: targetPlan,
+      targetPlan: targetPlan,
+      planName: planName || targetPlan,
+      amount: Number(rawAmount),
       billingCycle,
       paymentMethod,
-      transactionId: transactionId.trim(),
+      transactionId,
       receiptUrl: finalReceiptUrl,
+      receiptImageUrl: finalReceiptUrl,
       status: 'pending',
       submittedBy: req.user._id,
       submittedByName: req.user.name,
@@ -679,7 +814,7 @@ const getSubscriptionPayments = async (req, res, next) => {
   try {
     const { status } = req.query;
 
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       let list = [...memoryStore.subscriptionPayments];
       if (status && status !== 'all') {
         list = list.filter((p) => p.status === status);
@@ -717,7 +852,7 @@ const approveSubscriptionPayment = async (req, res, next) => {
   try {
     const paymentId = req.params.id;
 
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const payment = memoryStore.subscriptionPayments.find((p) => p._id === paymentId);
       if (!payment) return res.status(404).json({ success: false, message: 'Payment record not found' });
 
@@ -730,7 +865,7 @@ const approveSubscriptionPayment = async (req, res, next) => {
       const tenant = memoryStore.tenants.find((t) => t._id === payment.tenantId);
       if (tenant) {
         tenant.status = 'active';
-        tenant.plan = payment.billingCycle;
+        tenant.plan = payment.planId || payment.targetPlan || payment.plan || payment.billingCycle;
 
         const daysToAdd = payment.billingCycle === 'yearly' ? 365 : 30;
         const currentExpiry = new Date(tenant.subscriptionExpiresAt) > new Date()
@@ -761,7 +896,7 @@ const approveSubscriptionPayment = async (req, res, next) => {
     const tenant = await Tenant.findById(payment.tenantId);
     if (tenant) {
       tenant.status = 'active';
-      tenant.plan = payment.billingCycle;
+      tenant.plan = payment.planId || payment.targetPlan || payment.plan || payment.billingCycle;
 
       const daysToAdd = payment.billingCycle === 'yearly' ? 365 : 30;
       const currentExpiry = new Date(tenant.subscriptionExpiresAt) > new Date()
@@ -791,7 +926,7 @@ const rejectSubscriptionPayment = async (req, res, next) => {
     const paymentId = req.params.id;
     const { reason = 'Invalid transaction reference or proof mismatch' } = req.body;
 
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const payment = memoryStore.subscriptionPayments.find((p) => p._id === paymentId);
       if (!payment) return res.status(404).json({ success: false, message: 'Payment record not found' });
 
@@ -837,6 +972,7 @@ module.exports = {
   deleteTenant,
   getPlatformStats,
   getMyTenantBilling,
+  getOfficialPaymentAccounts,
   submitSubscriptionPayment,
   getSubscriptionPayments,
   approveSubscriptionPayment,

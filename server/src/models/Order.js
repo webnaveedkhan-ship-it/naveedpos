@@ -2,8 +2,7 @@ const mongoose = require('mongoose');
 
 const orderItemSchema = new mongoose.Schema({
   product: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Product',
+    type: mongoose.Schema.Types.Mixed,
     required: true,
   },
   title: {
@@ -44,6 +43,70 @@ const orderItemSchema = new mongoose.Schema({
     type: Number,
     required: true,
   },
+  returnedQuantity: {
+    type: Number,
+    default: 0,
+    min: 0,
+  },
+  servingOption: {
+    type: String,
+    default: '',
+  },
+  addons: [
+    {
+      name: { type: String, default: '' },
+      price: { type: Number, default: 0 },
+    },
+  ],
+  kitchenNote: {
+    type: String,
+    default: '',
+  },
+  genericName: {
+    type: String,
+    default: '',
+  },
+  strength: {
+    type: String,
+    default: '',
+  },
+  batchNumber: {
+    type: String,
+    default: '',
+  },
+  expiryDate: {
+    type: Date,
+    default: null,
+  },
+  soldUnitType: {
+    type: String,
+    default: 'Box',
+  },
+  unitMultiplier: {
+    type: Number,
+    default: 1,
+  },
+  stripsPerBox: {
+    type: Number,
+    default: 1,
+  },
+  tabletsPerStrip: {
+    type: Number,
+    default: 1,
+  },
+  maxDiscountPercent: {
+    type: Number,
+    default: 0,
+  },
+  piecesPerCarton: {
+    type: Number,
+    default: 1,
+  },
+  pricingTier: {
+    type: String,
+    enum: ['WHOLESALE', 'RETAIL'],
+    default: 'WHOLESALE',
+  },
 });
 
 const orderSchema = new mongoose.Schema(
@@ -59,6 +122,20 @@ const orderSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    clientTxnId: {
+      type: String,
+      default: '',
+      index: true,
+      trim: true,
+    },
+    isOfflineSync: {
+      type: Boolean,
+      default: false,
+    },
+    offlineCreatedAt: {
+      type: Date,
+      default: null,
+    },
     cashier: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
@@ -70,8 +147,7 @@ const orderSchema = new mongoose.Schema(
     },
     customer: {
       khataId: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'CustomerKhata',
+        type: mongoose.Schema.Types.Mixed,
         default: null,
       },
       name: {
@@ -201,8 +277,92 @@ const orderSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['completed', 'refunded', 'cancelled'],
+      enum: ['completed', 'partially_refunded', 'refunded', 'cancelled'],
       default: 'completed',
+    },
+    totalRefunded: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    totalCostRefunded: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    returns: [
+      {
+        returnId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: 'SalesReturn',
+        },
+        returnNumber: String,
+        amount: Number,
+        itemsCount: Number,
+        returnedAt: {
+          type: Date,
+          default: Date.now,
+        },
+      },
+    ],
+    orderType: {
+      type: String,
+      enum: ['DINE_IN', 'TAKEAWAY', 'DELIVERY', 'STANDARD', 'dine_in', 'takeaway', 'delivery', 'standard'],
+      default: 'DINE_IN',
+    },
+    tableNumber: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    tokenNumber: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    patientName: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    doctorName: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    biltyNumber: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    transportName: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    routeArea: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    shopName: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    partyName: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    pricingTier: {
+      type: String,
+      enum: ['WHOLESALE', 'RETAIL'],
+      default: 'WHOLESALE',
+    },
+    orderNote: {
+      type: String,
+      default: '',
     },
     notes: {
       type: String,
@@ -217,6 +377,7 @@ const orderSchema = new mongoose.Schema(
 // Indexes
 orderSchema.index({ tenantId: 1, createdAt: -1 });
 orderSchema.index({ tenantId: 1, orderNumber: 1 });
+orderSchema.index({ tenantId: 1, clientTxnId: 1 });
 orderSchema.index({ tenantId: 1, 'customer.khataId': 1 });
 
 module.exports = mongoose.model('Order', orderSchema);

@@ -7,6 +7,7 @@ import { exportDetailedSalesReportCsv } from '../utils/exportCsv';
 import SalesProfitAreaChart from '../components/reports/SalesProfitAreaChart';
 import PaymentDonutChart from '../components/reports/PaymentDonutChart';
 import TopProductsChart from '../components/reports/TopProductsChart';
+import TimeframeAnalyticsDiagram from '../components/dashboard/TimeframeAnalyticsDiagram';
 import {
   TrendingUp,
   Download,
@@ -26,6 +27,7 @@ const PERIOD_TABS = [
   { id: 'daily', label: 'Today', icon: '📅' },
   { id: 'weekly', label: 'This Week', icon: '📆' },
   { id: 'monthly', label: 'This Month', icon: '📊' },
+  { id: 'yearly', label: 'This Year', icon: '📈' },
   { id: 'custom', label: 'Custom Range', icon: '⚙️' },
 ];
 
@@ -159,7 +161,7 @@ const ReportsPage = () => {
   };
 
   return (
-    <div className="flex-1 p-4 sm:p-6 overflow-y-auto bg-slate-50 dark:bg-slate-950 space-y-6">
+    <div className="flex-1 p-4 sm:p-6 overflow-y-auto overflow-x-hidden bg-slate-50 dark:bg-slate-950 space-y-6">
       {/* 1. Top Header & Action Buttons */}
       <div className="no-print flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -347,6 +349,15 @@ const ReportsPage = () => {
           </div>
         </motion.div>
       </AnimatePresence>
+
+      {/* Multi-Timeframe Color-Coded Analytics Diagram */}
+      <div className="no-print">
+        <TimeframeAnalyticsDiagram
+          title="Cash Flow & Multi-Series Performance Velocity"
+          urduTitle="آمدن، منافع، کھاتہ اور واپسی کا تفصیلی تقابل"
+          initialPeriod="today"
+        />
+      </div>
 
       {/* 4. The 3 Simple Visual Charts Suite (Recharts) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

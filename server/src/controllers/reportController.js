@@ -1,13 +1,270 @@
 const Order = require('../models/Order');
 const CustomerKhata = require('../models/CustomerKhata');
+const Expense = require('../models/Expense');
+const Product = require('../models/Product');
 const memoryStore = require('../config/memoryStore');
+const mongoose = require('mongoose');
+
+const isMemoryMode = () => Boolean(global.useMemoryStore || !mongoose.connection || mongoose.connection.readyState !== 1);
+
+// Helper to get local date key in YYYY-MM-DD format (prevents UTC timezone day-boundary shift)
+const getLocalDateKey = (date) => {
+  const d = new Date(date);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+// Reusable timeseries builder for hourly velocity, weekly trajectory, and monthly trends
+const buildDashboardTimeseries = (normalizedPeriod, start, end, orders) => {
+  let timeseries = [];
+
+  if (normalizedPeriod === 'today' || normalizedPeriod === 'daily') {
+    // 8 distinct 2-hour slots covering retail opening to late night (9 AM to 11 PM)
+    const hourlySlots = [
+      { hour: 9, label: '9:00 AM' },
+      { hour: 11, label: '11:00 AM' },
+      { hour: 13, label: '1:00 PM' },
+      { hour: 15, label: '3:00 PM' },
+      { hour: 17, label: '5:00 PM' },
+      { hour: 19, label: '7:00 PM' },
+      { hour: 21, label: '9:00 PM' },
+      { hour: 23, label: '11:00 PM' },
+    ];
+
+    const slotMap = {};
+    hourlySlots.forEach((s) => {
+      slotMap[s.hour] = {
+        label: s.label,
+        hour: s.hour,
+        revenue: 0,
+        profit: 0,
+        orders: 0,
+      };
+    });
+
+    (orders || []).forEach((o) => {
+      const ordDate = new Date(o.createdAt);
+      const h = ordDate.getHours();
+
+      let matchedHour = 9;
+      if (h >= 22) matchedHour = 23;
+      else if (h >= 20) matchedHour = 21;
+      else if (h >= 18) matchedHour = 19;
+      else if (h >= 16) matchedHour = 17;
+      else if (h >= 14) matchedHour = 15;
+      else if (h >= 12) matchedHour = 13;
+      else if (h >= 10) matchedHour = 11;
+      else matchedHour = 9;
+
+      if (slotMap[matchedHour]) {
+        const rev = Math.max(0, Number(o.grandTotal || o.total || 0) - Number(o.totalRefunded || 0));
+        let profit = Number(o.netProfit);
+        if (isNaN(profit) || profit === 0) {
+          let cost = Number(o.totalCost || 0);
+          if (!cost && o.items && o.items.length > 0) {
+            (o.items || []).forEach((i) => {
+              cost += Number(i.costPrice || 0) * Number(i.quantity || 1);
+            });
+          }
+          cost = Math.max(0, cost - Number(o.totalCostRefunded || 0));
+          profit = rev - cost;
+        } else {
+          profit = Math.max(0, profit - Number(o.netProfitRefunded || (Number(o.totalRefunded || 0) - Number(o.totalCostRefunded || 0))));
+        }
+
+        slotMap[matchedHour].revenue += rev;
+        slotMap[matchedHour].profit += profit;
+        slotMap[matchedHour].orders += 1;
+      }
+    });
+
+    const maxRev = Math.max(0, ...hourlySlots.map((s) => slotMap[s.hour].revenue));
+    timeseries = hourlySlots.map((s) => ({
+      ...slotMap[s.hour],
+      revenue: Math.round(slotMap[s.hour].revenue * 100) / 100,
+      profit: Math.round(slotMap[s.hour].profit * 100) / 100,
+      isPeak: maxRev > 0 && slotMap[s.hour].revenue === maxRev,
+    }));
+  } else if (normalizedPeriod === 'this_week' || normalizedPeriod === 'week' || normalizedPeriod === 'weekly') {
+    const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const weekSlots = {};
+
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(start);
+      d.setDate(d.getDate() + i);
+      const key = getLocalDateKey(d);
+      weekSlots[key] = {
+        label: dayNames[i],
+        date: key,
+        revenue: 0,
+        profit: 0,
+        orders: 0,
+      };
+    }
+
+    (orders || []).forEach((o) => {
+      const key = getLocalDateKey(o.createdAt);
+      if (weekSlots[key]) {
+        const rev = Math.max(0, Number(o.grandTotal || o.total || 0) - Number(o.totalRefunded || 0));
+        let profit = Number(o.netProfit);
+        if (isNaN(profit) || profit === 0) {
+          let cost = Number(o.totalCost || 0);
+          if (!cost && o.items && o.items.length > 0) {
+            (o.items || []).forEach((i) => {
+              cost += Number(i.costPrice || 0) * Number(i.quantity || 1);
+            });
+          }
+          cost = Math.max(0, cost - Number(o.totalCostRefunded || 0));
+          profit = rev - cost;
+        } else {
+          profit = Math.max(0, profit - Number(o.netProfitRefunded || (Number(o.totalRefunded || 0) - Number(o.totalCostRefunded || 0))));
+        }
+        weekSlots[key].revenue += rev;
+        weekSlots[key].profit += profit;
+        weekSlots[key].orders += 1;
+      }
+    });
+
+    const maxRev = Math.max(0, ...Object.values(weekSlots).map((s) => s.revenue));
+    timeseries = Object.values(weekSlots).map((s) => ({
+      ...s,
+      revenue: Math.round(s.revenue * 100) / 100,
+      profit: Math.round(s.profit * 100) / 100,
+      isPeak: maxRev > 0 && s.revenue === maxRev,
+    }));
+  } else {
+    // Monthly or Custom Range: Group by day
+    const dayCount = Math.max(1, Math.min(31, Math.ceil((end - start) / 86400000)));
+    const dailySlots = {};
+
+    for (let i = 0; i < dayCount; i++) {
+      const d = new Date(start);
+      d.setDate(d.getDate() + i);
+      if (d > end) break;
+      const key = getLocalDateKey(d);
+      dailySlots[key] = {
+        label: d.toLocaleDateString('en-PK', { month: 'short', day: 'numeric' }),
+        date: key,
+        revenue: 0,
+        profit: 0,
+        orders: 0,
+      };
+    }
+
+    (orders || []).forEach((o) => {
+      const key = getLocalDateKey(o.createdAt);
+      if (dailySlots[key]) {
+        const rev = Math.max(0, Number(o.grandTotal || o.total || 0) - Number(o.totalRefunded || 0));
+        let profit = Number(o.netProfit);
+        if (isNaN(profit) || profit === 0) {
+          let cost = Number(o.totalCost || 0);
+          if (!cost && o.items && o.items.length > 0) {
+            (o.items || []).forEach((i) => {
+              cost += Number(i.costPrice || 0) * Number(i.quantity || 1);
+            });
+          }
+          cost = Math.max(0, cost - Number(o.totalCostRefunded || 0));
+          profit = rev - cost;
+        } else {
+          profit = Math.max(0, profit - Number(o.netProfitRefunded || (Number(o.totalRefunded || 0) - Number(o.totalCostRefunded || 0))));
+        }
+        dailySlots[key].revenue += rev;
+        dailySlots[key].profit += profit;
+        dailySlots[key].orders += 1;
+      }
+    });
+
+    const maxRev = Math.max(0, ...Object.values(dailySlots).map((s) => s.revenue));
+    timeseries = Object.values(dailySlots).map((s) => ({
+      ...s,
+      revenue: Math.round(s.revenue * 100) / 100,
+      profit: Math.round(s.profit * 100) / 100,
+      isPeak: maxRev > 0 && s.revenue === maxRev,
+    }));
+  }
+
+  return timeseries;
+};
+
+// Reusable 7-day sales vs. net profit trajectory builder (last 6 days + today)
+const buildSevenDayTrend = (orders = [], expenses = []) => {
+  const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const slots = [];
+  const now = new Date();
+
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(now);
+    d.setDate(d.getDate() - i);
+    d.setHours(0, 0, 0, 0);
+    const endOfDay = new Date(d);
+    endOfDay.setHours(23, 59, 59, 999);
+
+    const dateKey = getLocalDateKey(d);
+    const dayLabel = dayNames[d.getDay()];
+    const shortDate = d.toLocaleDateString('en-PK', { month: 'short', day: 'numeric' });
+
+    let sales = 0;
+    let cost = 0;
+    let ordersCount = 0;
+
+    (orders || []).forEach((o) => {
+      const oDate = new Date(o.createdAt);
+      if (oDate >= d && oDate <= endOfDay) {
+        const rev = Math.max(0, Number(o.grandTotal || o.total || 0) - Number(o.totalRefunded || 0));
+        sales += rev;
+        ordersCount += 1;
+
+        let oCost = Number(o.totalCost || 0);
+        if (!oCost && o.items) {
+          (o.items || []).forEach((item) => {
+            oCost += Number(item.costPrice || 0) * Number(item.quantity || 1);
+          });
+        }
+        oCost = Math.max(0, oCost - Number(o.totalCostRefunded || 0));
+        cost += oCost;
+      }
+    });
+
+    let exp = 0;
+    (expenses || []).forEach((e) => {
+      const eDate = new Date(e.date);
+      if (eDate >= d && eDate <= endOfDay) {
+        exp += Number(e.amount || 0);
+      }
+    });
+
+    const gross = sales - cost;
+    const netProfit = Math.round((gross - exp) * 100) / 100;
+    const margin = sales > 0 ? Math.round((netProfit / sales) * 1000) / 10 : 0;
+
+    slots.push({
+      date: dateKey,
+      day: dayLabel,
+      label: dayLabel,
+      shortDate,
+      sales: Math.round(sales * 100) / 100,
+      revenue: Math.round(sales * 100) / 100,
+      cost: Math.round(cost * 100) / 100,
+      expenses: Math.round(exp * 100) / 100,
+      profit: netProfit,
+      netProfit,
+      profitMargin: margin,
+      orders: ordersCount,
+      isToday: i === 0,
+    });
+  }
+
+  return slots;
+};
 
 // @desc    Get Granular Sales Analytics & Performance Reports
 // @route   GET /api/reports/sales
 // @access  Private (Store Admin, Cashier)
 const getSalesReport = async (req, res, next) => {
   try {
-    const tenantId = req.user.tenantId;
+    const tenantId = req.user?.tenantId;
     const { period = 'today', startDate, endDate } = req.query;
 
     let start = new Date();
@@ -41,9 +298,9 @@ const getSalesReport = async (req, res, next) => {
     // ==========================================
     // IN-MEMORY STORE PATH
     // ==========================================
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const allOrders = memoryStore.orders.filter(
-        (o) => o.status === 'completed' && (!tenantId || o.tenantId === tenantId)
+        (o) => ['completed', 'partially_refunded'].includes(o.status) && (!tenantId || o.tenantId === tenantId)
       );
 
       const periodOrders = allOrders
@@ -66,7 +323,8 @@ const getSalesReport = async (req, res, next) => {
       };
 
       const detailedOrders = periodOrders.map((o) => {
-        const orderTotal = Number(o.grandTotal || o.total || 0);
+        const refundedAmt = Number(o.totalRefunded || 0);
+        const orderTotal = Math.max(0, Number(o.grandTotal || o.total || 0) - refundedAmt);
         totalSales += orderTotal;
 
         // Calculate item costs
@@ -86,6 +344,11 @@ const getSalesReport = async (req, res, next) => {
           };
         });
 
+        if (orderCost === 0 && Number(o.totalCost || 0) > 0) {
+          orderCost = Number(o.totalCost);
+        }
+
+        orderCost = Math.max(0, orderCost - Number(o.totalCostRefunded || 0));
         totalCost += orderCost;
         const netProfit = Math.round((orderTotal - orderCost) * 100) / 100;
         const margin = orderTotal > 0 ? Math.round((netProfit / orderTotal) * 1000) / 10 : 0;
@@ -152,7 +415,7 @@ const getSalesReport = async (req, res, next) => {
       for (let i = 0; i < dayCount; i++) {
         const d = new Date(start);
         d.setDate(d.getDate() + i);
-        const key = d.toISOString().slice(0, 10);
+        const key = getLocalDateKey(d);
         timeseriesMap[key] = {
           date: key,
           dateLabel: d.toLocaleDateString('en-PK', { month: 'short', day: 'numeric' }),
@@ -165,7 +428,7 @@ const getSalesReport = async (req, res, next) => {
       }
 
       periodOrders.forEach((o) => {
-        const key = new Date(o.createdAt).toISOString().slice(0, 10);
+        const key = getLocalDateKey(o.createdAt);
         if (timeseriesMap[key]) {
           const rev = Number(o.grandTotal || o.total || 0);
           let cost = 0;
@@ -186,12 +449,24 @@ const getSalesReport = async (req, res, next) => {
         }
       });
 
+      const totalProfit = netProfit;
       return res.status(200).json({
         success: true,
         filter: {
           period: normalizedPeriod,
           startDate: start.toISOString(),
           endDate: end.toISOString(),
+        },
+        summary: {
+          totalSales: Math.round(totalSales * 100) / 100,
+          totalCost: Math.round(totalCost * 100) / 100,
+          grossProfit,
+          netProfit,
+          profitMargin,
+          totalOrders: orderCount,
+          averageOrderValue,
+          cashSales: Math.round((paymentMap.CASH?.amount || 0) * 100) / 100,
+          totalUdhar: Math.round(totalUdhar * 100) / 100,
         },
         metrics: {
           totalSales: Math.round(totalSales * 100) / 100,
@@ -229,7 +504,7 @@ const getSalesReport = async (req, res, next) => {
     // ==========================================
     const periodOrders = await Order.find({
       tenantId,
-      status: 'completed',
+      status: { $in: ['completed', 'partially_refunded'] },
       createdAt: { $gte: start, $lte: end },
     }).sort({ createdAt: -1 });
 
@@ -245,7 +520,8 @@ const getSalesReport = async (req, res, next) => {
     };
 
     const detailedOrders = periodOrders.map((o) => {
-      const orderTotal = Number(o.grandTotal || o.total || 0);
+      const refundedAmt = Number(o.totalRefunded || 0);
+      const orderTotal = Math.max(0, Number(o.grandTotal || o.total || 0) - refundedAmt);
       totalSales += orderTotal;
 
       let orderCost = 0;
@@ -264,6 +540,11 @@ const getSalesReport = async (req, res, next) => {
         };
       });
 
+      if (orderCost === 0 && Number(o.totalCost || 0) > 0) {
+        orderCost = Number(o.totalCost);
+      }
+
+      orderCost = Math.max(0, orderCost - Number(o.totalCostRefunded || 0));
       totalCost += orderCost;
       const netProfit = Math.round((orderTotal - orderCost) * 100) / 100;
       const margin = orderTotal > 0 ? Math.round((netProfit / orderTotal) * 1000) / 10 : 0;
@@ -312,7 +593,7 @@ const getSalesReport = async (req, res, next) => {
     for (let i = 0; i < dayCount; i++) {
       const d = new Date(start);
       d.setDate(d.getDate() + i);
-      const key = d.toISOString().slice(0, 10);
+      const key = getLocalDateKey(d);
       timeseriesMap[key] = {
         date: key,
         dateLabel: d.toLocaleDateString('en-PK', { month: 'short', day: 'numeric' }),
@@ -325,7 +606,7 @@ const getSalesReport = async (req, res, next) => {
     }
 
     periodOrders.forEach((o) => {
-      const key = new Date(o.createdAt).toISOString().slice(0, 10);
+      const key = getLocalDateKey(o.createdAt);
       if (timeseriesMap[key]) {
         const rev = Number(o.grandTotal || o.total || 0);
         let cost = 0;
@@ -352,6 +633,17 @@ const getSalesReport = async (req, res, next) => {
         period: normalizedPeriod,
         startDate: start.toISOString(),
         endDate: end.toISOString(),
+      },
+      summary: {
+        totalSales: Math.round(totalSales * 100) / 100,
+        totalCost: Math.round(totalCost * 100) / 100,
+        grossProfit: totalProfit,
+        netProfit: totalProfit,
+        profitMargin,
+        totalOrders: orderCount,
+        averageOrderValue,
+        cashSales: Math.round((paymentMap.CASH?.amount || 0) * 100) / 100,
+        totalUdhar: Math.round(totalUdhar * 100) / 100,
       },
       metrics: {
         totalSales: Math.round(totalSales * 100) / 100,
@@ -461,9 +753,12 @@ const getDashboardMetrics = async (req, res, next) => {
     // ==========================================
     // IN-MEMORY STORE PATH (Resilient Offline/Demo)
     // ==========================================
-    if (global.useMemoryStore) {
+    const mongoose = require('mongoose');
+    if (isMemoryMode()) {
       const allOrders = memoryStore.orders.filter(
-        (o) => o.status === 'completed' && (!tenantId || o.tenantId === tenantId)
+        (o) =>
+          (o.status === 'completed' || o.status === 'partially_refunded') &&
+          (!tenantId || o.tenantId === tenantId)
       );
 
       // Period Orders
@@ -480,7 +775,10 @@ const getDashboardMetrics = async (req, res, next) => {
         return d >= prevStart && d <= prevEnd;
       });
 
-      const prevSales = prevOrders.reduce((sum, o) => sum + (o.grandTotal || o.total || 0), 0);
+      const prevSales = prevOrders.reduce(
+        (sum, o) => sum + Math.max(0, (o.grandTotal || o.total || 0) - Number(o.totalRefunded || 0)),
+        0
+      );
 
       // 1. Calculate Aggregated KPIs
       let totalSales = 0;
@@ -498,7 +796,9 @@ const getDashboardMetrics = async (req, res, next) => {
       };
 
       const detailedOrders = periodOrders.map((o) => {
-        const orderTotal = Number(o.grandTotal || o.total || 0);
+        const refundedAmount = Number(o.totalRefunded || 0);
+        const refundedCost = Number(o.totalCostRefunded || 0);
+        const orderTotal = Math.max(0, Number(o.grandTotal || o.total || 0) - refundedAmount);
         totalSales += orderTotal;
         totalDiscount += Number(o.discountAmount || 0);
 
@@ -518,8 +818,9 @@ const getDashboardMetrics = async (req, res, next) => {
           };
         });
 
-        totalCost += orderCost;
-        const netProfit = Math.round((orderTotal - orderCost) * 100) / 100;
+        const netCost = Math.max(0, orderCost - refundedCost);
+        totalCost += netCost;
+        const netProfit = Math.round((orderTotal - netCost) * 100) / 100;
         const margin = orderTotal > 0 ? Math.round((netProfit / orderTotal) * 1000) / 10 : 0;
 
         const pm = (o.paymentMethod || 'CASH').toUpperCase();
@@ -535,7 +836,7 @@ const getDashboardMetrics = async (req, res, next) => {
         } else if (pm === 'KHATA') {
           khataUdharGiven += orderTotal;
         } else if (pm === 'SPLIT') {
-          cashCollected += Number(o.paymentDetails?.cashAmount || 0);
+          cashCollected += Math.max(0, Number(o.paymentDetails?.cashAmount || 0) - (pm === 'CASH' ? refundedAmount : 0));
           cardCollected += Number(o.paymentDetails?.cardAmount || 0);
           khataUdharGiven += Number(o.paymentDetails?.khataAmount || 0);
         }
@@ -600,126 +901,7 @@ const getDashboardMetrics = async (req, res, next) => {
       }
 
       // 2. Build Timeseries Chart Data based on active period
-      let timeseries = [];
-
-      if (normalizedPeriod === 'today') {
-        // Group by 2-hour intervals across retail business hours
-        const hourlySlots = [
-          { hour: 9, label: '9:00 AM' },
-          { hour: 11, label: '11:00 AM' },
-          { hour: 13, label: '1:00 PM' },
-          { hour: 15, label: '3:00 PM' },
-          { hour: 17, label: '5:00 PM' },
-          { hour: 19, label: '7:00 PM' },
-          { hour: 21, label: '9:00 PM' },
-        ];
-
-        const slotMap = {};
-        hourlySlots.forEach((s) => {
-          slotMap[s.hour] = {
-            label: s.label,
-            hour: s.hour,
-            revenue: 0,
-            profit: 0,
-            orders: 0,
-          };
-        });
-
-        periodOrders.forEach((o) => {
-          const ordDate = new Date(o.createdAt);
-          const h = ordDate.getHours();
-
-          // Find nearest slot
-          let matchedHour = 9;
-          if (h >= 20) matchedHour = 21;
-          else if (h >= 18) matchedHour = 19;
-          else if (h >= 16) matchedHour = 17;
-          else if (h >= 14) matchedHour = 15;
-          else if (h >= 12) matchedHour = 13;
-          else if (h >= 10) matchedHour = 11;
-          else matchedHour = 9;
-
-          if (slotMap[matchedHour]) {
-            const rev = Number(o.grandTotal || o.total || 0);
-            let cost = 0;
-            (o.items || []).forEach((i) => {
-              cost += Number(i.costPrice || 0) * Number(i.quantity || 1);
-            });
-            slotMap[matchedHour].revenue += rev;
-            slotMap[matchedHour].profit += rev - cost;
-            slotMap[matchedHour].orders += 1;
-          }
-        });
-
-        timeseries = hourlySlots.map((s) => slotMap[s.hour]);
-      } else if (normalizedPeriod === 'this_week') {
-        // Monday through Sunday
-        const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-        const weekSlots = {};
-
-        for (let i = 0; i < 7; i++) {
-          const d = new Date(start);
-          d.setDate(d.getDate() + i);
-          const key = d.toISOString().slice(0, 10);
-          weekSlots[key] = {
-            label: dayNames[i],
-            date: key,
-            revenue: 0,
-            profit: 0,
-            orders: 0,
-          };
-        }
-
-        periodOrders.forEach((o) => {
-          const key = new Date(o.createdAt).toISOString().slice(0, 10);
-          if (weekSlots[key]) {
-            const rev = Number(o.grandTotal || o.total || 0);
-            let cost = 0;
-            (o.items || []).forEach((i) => {
-              cost += Number(i.costPrice || 0) * Number(i.quantity || 1);
-            });
-            weekSlots[key].revenue += rev;
-            weekSlots[key].profit += rev - cost;
-            weekSlots[key].orders += 1;
-          }
-        });
-
-        timeseries = Object.values(weekSlots);
-      } else {
-        // Monthly or Custom Range: Group by day
-        const dayCount = Math.max(1, Math.min(31, Math.ceil((end - start) / 86400000)));
-        const dailySlots = {};
-
-        for (let i = 0; i < dayCount; i++) {
-          const d = new Date(start);
-          d.setDate(d.getDate() + i);
-          if (d > end) break;
-          const key = d.toISOString().slice(0, 10);
-          dailySlots[key] = {
-            label: d.toLocaleDateString('en-PK', { month: 'short', day: 'numeric' }),
-            date: key,
-            revenue: 0,
-            profit: 0,
-            orders: 0,
-          };
-        }
-
-        periodOrders.forEach((o) => {
-          const key = new Date(o.createdAt).toISOString().slice(0, 10);
-          if (dailySlots[key]) {
-            const rev = Number(o.grandTotal || o.total || 0);
-            let cost = 0;
-            (o.items || []).forEach((i) => {
-              cost += Number(i.costPrice || 0) * Number(i.quantity || 1);
-            });
-            dailySlots[key].revenue += rev;
-            dailySlots[key].profit += rev - cost;
-            dailySlots[key].orders += 1;
-          }
-        });
-
-        timeseries = Object.values(dailySlots);
-      }
+      const timeseries = buildDashboardTimeseries(normalizedPeriod, start, end, periodOrders);
 
       // 3. Top-Selling Products strictly for this active period
       const productSalesMap = {};
@@ -751,7 +933,16 @@ const getDashboardMetrics = async (req, res, next) => {
         .sort((a, b) => b.unitsSold - a.unitsSold || b.totalRevenue - a.totalRevenue)
         .slice(0, 5);
 
-      // 4. Low Stock Products (Catalog level alert)
+      // 4. 7-Day Performance Trajectory (Always computed for weekly curve)
+      const sevenDayTrend = buildSevenDayTrend(allOrders, tenantExpenses);
+
+      // 5. Total Market Receivable across customer khatas
+      const totalReceivable = tenantKhatas.reduce(
+        (sum, k) => sum + Number(k.totalDebt ?? k.currentBalance ?? 0),
+        0
+      );
+
+      // 6. Low Stock Products (Catalog level alert)
       const lowStockProducts = memoryStore.products
         .filter(
           (p) =>
@@ -773,7 +964,7 @@ const getDashboardMetrics = async (req, res, next) => {
           totalSales: Math.round(totalSales * 100) / 100,
           cashSales: Math.round(cashCollected * 100) / 100,
           udharGiven: Math.round(khataUdharGiven * 100) / 100,
-          totalReceivable: Math.round(khataUdharGiven * 100) / 100,
+          totalReceivable: Math.round(totalReceivable * 100) / 100,
           totalCost: Math.round(totalCost * 100) / 100,
           grossProfit: grossProfit !== undefined ? grossProfit : Math.round((totalSales - totalCost) * 100) / 100,
           totalExpenses: Math.round((totalExpenses || 0) * 100) / 100,
@@ -793,8 +984,9 @@ const getDashboardMetrics = async (req, res, next) => {
           cashSales: Math.round(cashCollected * 100) / 100,
           udharGiven: Math.round(khataUdharGiven * 100) / 100,
           netProfit: netProfit !== undefined ? netProfit : totalProfit,
-          totalReceivable: Math.round(khataUdharGiven * 100) / 100,
+          totalReceivable: Math.round(totalReceivable * 100) / 100,
           totalSales: Math.round(totalSales * 100) / 100,
+          totalExpenses: Math.round((totalExpenses || 0) * 100) / 100,
         },
         paymentBreakdown: Object.keys(paymentMap).map((k) => ({
           method: k,
@@ -804,6 +996,7 @@ const getDashboardMetrics = async (req, res, next) => {
         })),
         timeseries,
         salesTrend: timeseries,
+        sevenDayTrend,
         topSellingProducts: topProducts,
         topProducts,
         recentOrders: detailedOrders,
@@ -814,14 +1007,15 @@ const getDashboardMetrics = async (req, res, next) => {
     // ==========================================
     // MONGODB $FACET AGGREGATION PIPELINE
     // ==========================================
-    const mongoose = require('mongoose');
-    const Product = require('../models/Product');
+    const tenantObjId = mongoose.Types.ObjectId.isValid(tenantId)
+      ? new mongoose.Types.ObjectId(tenantId)
+      : tenantId;
 
     const facetResult = await Order.aggregate([
       {
         $match: {
-          tenantId: new mongoose.Types.ObjectId(tenantId),
-          status: 'completed',
+          tenantId: tenantObjId,
+          status: { $in: ['completed', 'partially_refunded'] },
           createdAt: { $gte: start, $lte: end },
         },
       },
@@ -831,9 +1025,16 @@ const getDashboardMetrics = async (req, res, next) => {
             {
               $group: {
                 _id: null,
-                totalSales: { $sum: '$grandTotal' },
-                totalCost: { $sum: '$totalCost' },
-                netProfit: { $sum: '$netProfit' },
+                totalSales: { $sum: { $subtract: ['$grandTotal', { $ifNull: ['$totalRefunded', 0] }] } },
+                totalCost: { $sum: { $subtract: ['$totalCost', { $ifNull: ['$totalCostRefunded', 0] }] } },
+                netProfit: {
+                  $sum: {
+                    $subtract: [
+                      { $subtract: ['$grandTotal', { $ifNull: ['$totalRefunded', 0] }] },
+                      { $subtract: ['$totalCost', { $ifNull: ['$totalCostRefunded', 0] }] },
+                    ],
+                  },
+                },
                 totalDiscount: { $sum: '$discountAmount' },
                 orderCount: { $sum: 1 },
               },
@@ -896,7 +1097,7 @@ const getDashboardMetrics = async (req, res, next) => {
     const prevAgg = await Order.aggregate([
       {
         $match: {
-          tenantId: new mongoose.Types.ObjectId(tenantId),
+          tenantId: tenantObjId,
           status: 'completed',
           createdAt: { $gte: prevStart, $lte: prevEnd },
         },
@@ -916,6 +1117,96 @@ const getDashboardMetrics = async (req, res, next) => {
     } else if (totalSales > 0) {
       revenueGrowthPercent = 15.5;
     }
+
+    // Fetch complete period orders for timeseries velocity and exact cash/card/khata distribution
+    const periodOrders = await Order.find({
+      tenantId: tenantObjId,
+      status: { $in: ['completed', 'partially_refunded'] },
+      createdAt: { $gte: start, $lte: end },
+    }).sort({ createdAt: -1 });
+
+    const timeseries = buildDashboardTimeseries(normalizedPeriod, start, end, periodOrders);
+
+    let cashCollected = 0;
+    let cardCollected = 0;
+    let khataUdharGiven = 0;
+
+    periodOrders.forEach((o) => {
+      const pm = (o.paymentMethod || 'CASH').toUpperCase();
+      const refundedAmt = Number(o.totalRefunded || 0);
+      const grandTotal = Math.max(0, Number(o.grandTotal || 0) - refundedAmt);
+
+      if (pm === 'CASH') {
+        cashCollected += grandTotal;
+      } else if (pm === 'CARD' || pm === 'BANK' || pm === 'BANK_TRANSFER' || pm === 'JAZZCASH' || pm === 'EASYPAISA' || pm === 'JAZZCASH_EASYPAISA') {
+        cardCollected += grandTotal;
+      } else if (pm === 'KHATA') {
+        khataUdharGiven += grandTotal;
+      } else if (pm === 'SPLIT') {
+        cashCollected += Number(o.paymentDetails?.cashAmount || 0);
+        cardCollected += Number(o.paymentDetails?.cardAmount || 0);
+        khataUdharGiven += Number(o.paymentDetails?.khataAmount || 0);
+      } else {
+        cashCollected += grandTotal;
+      }
+    });
+
+    let totalExpenses = 0;
+    const expenseBreakdown = {};
+    try {
+      const periodExpenses = await Expense.find({
+        tenantId: tenantObjId,
+        date: { $gte: start, $lte: end },
+      });
+      periodExpenses.forEach((e) => {
+        const amt = Number(e.amount || 0);
+        totalExpenses += amt;
+        expenseBreakdown[e.category] = (expenseBreakdown[e.category] || 0) + amt;
+      });
+    } catch (expErr) {
+      console.warn('Expense aggregation warning in getDashboardMetrics:', expErr.message);
+    }
+
+    let totalReceivable = 0;
+    try {
+      const khataAccounts = await CustomerKhata.find({
+        tenantId: tenantObjId,
+        $or: [{ totalDebt: { $gt: 0 } }, { currentBalance: { $gt: 0 } }],
+      }).select('totalDebt currentBalance');
+      totalReceivable = khataAccounts.reduce(
+        (sum, acc) => sum + Number(acc.totalDebt ?? acc.currentBalance ?? 0),
+        0
+      );
+    } catch (kErr) {
+      console.warn('Khata receivable warning in getDashboardMetrics:', kErr.message);
+    }
+
+    // 7-Day Performance Trajectory (Always computed for weekly curve)
+    let sevenDayTrend = [];
+    try {
+      const sevenDaysStart = new Date();
+      sevenDaysStart.setDate(sevenDaysStart.getDate() - 6);
+      sevenDaysStart.setHours(0, 0, 0, 0);
+
+      const weekOrders = await Order.find({
+        tenantId: tenantObjId,
+        status: { $in: ['completed', 'partially_refunded'] },
+        createdAt: { $gte: sevenDaysStart, $lte: end },
+      }).select('createdAt grandTotal totalCost netProfit items totalRefunded totalCostRefunded');
+
+      const weekExpenses = await Expense.find({
+        tenantId: tenantObjId,
+        date: { $gte: sevenDaysStart, $lte: end },
+      }).select('date amount');
+
+      sevenDayTrend = buildSevenDayTrend(weekOrders, weekExpenses);
+    } catch (trendErr) {
+      console.warn('7-day trend aggregation warning in getDashboardMetrics:', trendErr.message);
+    }
+
+    const grossProfit = Math.round((totalSales - totalCost) * 100) / 100;
+    const finalNetProfit = Math.round((grossProfit - totalExpenses) * 100) / 100;
+    const finalProfitMargin = totalSales > 0 ? Math.round((finalNetProfit / totalSales) * 1000) / 10 : 0;
 
     // Low stock products from catalog
     const lowStockProducts = await Product.find({
@@ -943,34 +1234,39 @@ const getDashboardMetrics = async (req, res, next) => {
       },
       summary: {
         totalSales: Math.round(totalSales * 100) / 100,
-        cashSales: Math.round(totalSales * 0.6 * 100) / 100,
-        udharGiven: 0,
-        totalReceivable: 0,
+        cashSales: Math.round(cashCollected * 100) / 100,
+        udharGiven: Math.round(khataUdharGiven * 100) / 100,
+        totalReceivable: Math.round(totalReceivable * 100) / 100,
         totalCost: Math.round(totalCost * 100) / 100,
-        netProfit: Math.round(netProfit * 100) / 100,
-        profitMargin,
+        grossProfit,
+        totalExpenses: Math.round(totalExpenses * 100) / 100,
+        expenseBreakdown,
+        netProfit: finalNetProfit,
+        profitMargin: finalProfitMargin,
         orderCount,
         averageOrderValue,
-        khataUdharGiven: 0,
-        cashCollected: Math.round(totalSales * 0.6 * 100) / 100,
-        cardCollected: Math.round(totalSales * 0.4 * 100) / 100,
+        khataUdharGiven: Math.round(khataUdharGiven * 100) / 100,
+        cashCollected: Math.round(cashCollected * 100) / 100,
+        cardCollected: Math.round(cardCollected * 100) / 100,
         totalDiscount: Number(kpiData.totalDiscount || 0),
         revenueGrowthPercent,
         lowStockCount: lowStockProducts.length,
       },
       stats: {
-        cashSales: Math.round(totalSales * 0.6 * 100) / 100,
-        udharGiven: 0,
-        netProfit: Math.round(netProfit * 100) / 100,
-        totalReceivable: 0,
+        cashSales: Math.round(cashCollected * 100) / 100,
+        udharGiven: Math.round(khataUdharGiven * 100) / 100,
+        netProfit: finalNetProfit,
+        totalReceivable: Math.round(totalReceivable * 100) / 100,
         totalSales: Math.round(totalSales * 100) / 100,
+        totalExpenses: Math.round(totalExpenses * 100) / 100,
       },
       paymentBreakdown,
-      timeseries: [],
-      salesTrend: [],
+      timeseries,
+      salesTrend: timeseries,
+      sevenDayTrend,
       topSellingProducts: facets.topProducts || [],
       topProducts: facets.topProducts || [],
-      recentOrders: facets.recentOrders || [],
+      recentOrders: facets.recentOrders && facets.recentOrders.length > 0 ? facets.recentOrders : periodOrders.slice(0, 50),
       lowStockProducts,
     });
   } catch (error) {
@@ -999,6 +1295,9 @@ const getDetailedSalesReport = async (req, res, next) => {
     } else if (rawPeriod === 'monthly' || rawPeriod === 'this_month' || rawPeriod === 'month') {
       normalizedPeriod = 'monthly';
       periodLabel = 'This Month';
+    } else if (rawPeriod === 'yearly' || rawPeriod === 'this_year' || rawPeriod === 'year') {
+      normalizedPeriod = 'yearly';
+      periodLabel = 'This Year';
     } else if (rawPeriod === 'custom') {
       normalizedPeriod = 'custom';
       periodLabel = 'Custom Range';
@@ -1022,6 +1321,9 @@ const getDetailedSalesReport = async (req, res, next) => {
     } else if (normalizedPeriod === 'monthly') {
       start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
       end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+    } else if (normalizedPeriod === 'yearly') {
+      start = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
+      end = new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999);
     } else if (normalizedPeriod === 'custom') {
       start = new Date(startDate || now);
       start.setHours(0, 0, 0, 0);
@@ -1036,7 +1338,7 @@ const getDetailedSalesReport = async (req, res, next) => {
     // ==========================================
     // IN-MEMORY PATH
     // ==========================================
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const allOrders = memoryStore.orders.filter(
         (o) => o.status === 'completed' && (!tenantId || o.tenantId === tenantId)
       );
@@ -1144,7 +1446,7 @@ const getDetailedSalesReport = async (req, res, next) => {
         const d = new Date(start);
         d.setDate(d.getDate() + i);
         if (d > end) break;
-        const key = d.toISOString().slice(0, 10);
+        const key = getLocalDateKey(d);
         dailySlots[key] = {
           date: key,
           label: d.toLocaleDateString('en-PK', { month: 'short', day: 'numeric' }),
@@ -1156,7 +1458,7 @@ const getDetailedSalesReport = async (req, res, next) => {
       }
 
       periodOrders.forEach((o) => {
-        const key = new Date(o.createdAt).toISOString().slice(0, 10);
+        const key = getLocalDateKey(o.createdAt);
         if (dailySlots[key]) {
           const rev = Number(o.grandTotal || o.total || 0);
           let cost = 0;
@@ -1352,6 +1654,9 @@ const getVisualAnalytics = async (req, res, next) => {
     } else if (rawPeriod === 'monthly' || rawPeriod === 'this_month' || rawPeriod === 'month') {
       normalizedPeriod = 'monthly';
       periodLabel = 'This Month';
+    } else if (rawPeriod === 'yearly' || rawPeriod === 'this_year' || rawPeriod === 'year') {
+      normalizedPeriod = 'yearly';
+      periodLabel = 'This Year';
     } else if (rawPeriod === 'custom') {
       normalizedPeriod = 'custom';
       periodLabel = 'Custom Range';
@@ -1375,6 +1680,9 @@ const getVisualAnalytics = async (req, res, next) => {
     } else if (normalizedPeriod === 'monthly') {
       start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
       end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+    } else if (normalizedPeriod === 'yearly') {
+      start = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
+      end = new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999);
     } else if (normalizedPeriod === 'custom') {
       start = new Date(startDate || now);
       start.setHours(0, 0, 0, 0);
@@ -1389,7 +1697,7 @@ const getVisualAnalytics = async (req, res, next) => {
     // ==========================================
     // IN-MEMORY STORE IMPLEMENTATION
     // ==========================================
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const allOrders = memoryStore.orders.filter(
         (o) => o.status === 'completed' && (!tenantId || o.tenantId === tenantId)
       );
@@ -1509,7 +1817,19 @@ const getVisualAnalytics = async (req, res, next) => {
       const totalOrders = periodOrders.length;
       const averageOrderValue = totalOrders > 0 ? Math.round((grossSales / totalOrders) * 100) / 100 : 0;
 
-      // 1. Timeline Chart (Adaptive X-Axis for Area Chart)
+      const allReturns = (memoryStore.salesReturns || []).filter(
+        (r) => !tenantId || r.tenantId === tenantId
+      );
+      const periodReturns = allReturns.filter((r) => {
+        const d = new Date(r.createdAt);
+        return d >= start && d <= end;
+      });
+      const totalReturns = periodReturns.reduce(
+        (sum, r) => sum + Number(r.totalRefundAmount || r.refundAmount || 0),
+        0
+      );
+
+      // 1. Timeline Chart (Adaptive X-Axis with Sales, Net Profit, Khata, and Returns)
       let timelineChart = [];
       if (normalizedPeriod === 'daily') {
         const hourlyBuckets = [
@@ -1525,6 +1845,8 @@ const getVisualAnalytics = async (req, res, next) => {
             timeLabel: b.timeLabel,
             sales: 0,
             profit: 0,
+            khata: 0,
+            returns: 0,
             orders: 0,
           };
         });
@@ -1544,16 +1866,37 @@ const getVisualAnalytics = async (req, res, next) => {
             cost += Number(i.costPrice || 0) * Number(i.quantity || 1);
           });
           const rev = Number(o.grandTotal || o.total || 0);
+          const pm = (o.paymentMethod || 'CASH').toUpperCase();
 
           bucketMap[matched].sales += rev;
-          bucketMap[matched].profit += rev - cost;
+          bucketMap[matched].profit += (rev - cost);
+          if (pm === 'KHATA') {
+            bucketMap[matched].khata += rev;
+          } else if (pm === 'SPLIT' && o.paymentDetails?.khataAmount) {
+            bucketMap[matched].khata += Number(o.paymentDetails.khataAmount);
+          }
           bucketMap[matched].orders += 1;
+        });
+
+        periodReturns.forEach((r) => {
+          const rDate = new Date(r.createdAt);
+          const h = rDate.getHours();
+          let matched = 9;
+          if (h >= 20) matched = 21;
+          else if (h >= 17) matched = 18;
+          else if (h >= 14) matched = 15;
+          else if (h >= 11) matched = 12;
+          else matched = 9;
+
+          bucketMap[matched].returns += Number(r.totalRefundAmount || r.refundAmount || 0);
         });
 
         timelineChart = hourlyBuckets.map((b) => ({
           timeLabel: b.timeLabel,
           sales: Math.round(bucketMap[b.hour].sales * 100) / 100,
           profit: Math.round(bucketMap[b.hour].profit * 100) / 100,
+          khata: Math.round(bucketMap[b.hour].khata * 100) / 100,
+          returns: Math.round(bucketMap[b.hour].returns * 100) / 100,
           orders: bucketMap[b.hour].orders,
         }));
       } else if (normalizedPeriod === 'weekly') {
@@ -1562,27 +1905,42 @@ const getVisualAnalytics = async (req, res, next) => {
         for (let i = 0; i < 7; i++) {
           const d = new Date(start);
           d.setDate(d.getDate() + i);
-          const key = d.toISOString().slice(0, 10);
+          const key = getLocalDateKey(d);
           weekSlots[key] = {
             timeLabel: dayNames[i],
             date: key,
             sales: 0,
             profit: 0,
+            khata: 0,
+            returns: 0,
             orders: 0,
           };
         }
 
         periodOrders.forEach((o) => {
-          const key = new Date(o.createdAt).toISOString().slice(0, 10);
+          const key = getLocalDateKey(o.createdAt);
           if (weekSlots[key]) {
             let cost = 0;
             (o.items || []).forEach((i) => {
               cost += Number(i.costPrice || 0) * Number(i.quantity || 1);
             });
             const rev = Number(o.grandTotal || o.total || 0);
+            const pm = (o.paymentMethod || 'CASH').toUpperCase();
             weekSlots[key].sales += rev;
-            weekSlots[key].profit += rev - cost;
+            weekSlots[key].profit += (rev - cost);
+            if (pm === 'KHATA') {
+              weekSlots[key].khata += rev;
+            } else if (pm === 'SPLIT' && o.paymentDetails?.khataAmount) {
+              weekSlots[key].khata += Number(o.paymentDetails.khataAmount);
+            }
             weekSlots[key].orders += 1;
+          }
+        });
+
+        periodReturns.forEach((r) => {
+          const key = getLocalDateKey(r.createdAt);
+          if (weekSlots[key]) {
+            weekSlots[key].returns += Number(r.totalRefundAmount || r.refundAmount || 0);
           }
         });
 
@@ -1590,44 +1948,110 @@ const getVisualAnalytics = async (req, res, next) => {
           timeLabel: s.timeLabel,
           sales: Math.round(s.sales * 100) / 100,
           profit: Math.round(s.profit * 100) / 100,
+          khata: Math.round(s.khata * 100) / 100,
+          returns: Math.round(s.returns * 100) / 100,
+          orders: s.orders,
+        }));
+      } else if (normalizedPeriod === 'monthly') {
+        const monthWeeks = [
+          { timeLabel: 'Week 1', startDay: 1, endDay: 7 },
+          { timeLabel: 'Week 2', startDay: 8, endDay: 14 },
+          { timeLabel: 'Week 3', startDay: 15, endDay: 21 },
+          { timeLabel: 'Week 4', startDay: 22, endDay: 31 },
+        ];
+        const weekMap = {};
+        monthWeeks.forEach((w, idx) => {
+          weekMap[idx] = {
+            timeLabel: w.timeLabel,
+            sales: 0,
+            profit: 0,
+            khata: 0,
+            returns: 0,
+            orders: 0,
+          };
+        });
+
+        periodOrders.forEach((o) => {
+          const dom = new Date(o.createdAt).getDate();
+          const wIdx = dom <= 7 ? 0 : dom <= 14 ? 1 : dom <= 21 ? 2 : 3;
+          let cost = 0;
+          (o.items || []).forEach((i) => {
+            cost += Number(i.costPrice || 0) * Number(i.quantity || 1);
+          });
+          const rev = Number(o.grandTotal || o.total || 0);
+          const pm = (o.paymentMethod || 'CASH').toUpperCase();
+          weekMap[wIdx].sales += rev;
+          weekMap[wIdx].profit += (rev - cost);
+          if (pm === 'KHATA') {
+            weekMap[wIdx].khata += rev;
+          } else if (pm === 'SPLIT' && o.paymentDetails?.khataAmount) {
+            weekMap[wIdx].khata += Number(o.paymentDetails.khataAmount);
+          }
+          weekMap[wIdx].orders += 1;
+        });
+
+        periodReturns.forEach((r) => {
+          const dom = new Date(r.createdAt).getDate();
+          const wIdx = dom <= 7 ? 0 : dom <= 14 ? 1 : dom <= 21 ? 2 : 3;
+          weekMap[wIdx].returns += Number(r.totalRefundAmount || r.refundAmount || 0);
+        });
+
+        timelineChart = Object.values(weekMap).map((s) => ({
+          timeLabel: s.timeLabel,
+          sales: Math.round(s.sales * 100) / 100,
+          profit: Math.round(s.profit * 100) / 100,
+          khata: Math.round(s.khata * 100) / 100,
+          returns: Math.round(s.returns * 100) / 100,
           orders: s.orders,
         }));
       } else {
-        // Monthly intervals
-        const dayCount = Math.max(1, Math.min(31, Math.ceil((end - start) / 86400000)));
-        const dailySlots = {};
-        for (let i = 0; i < dayCount; i++) {
-          const d = new Date(start);
-          d.setDate(d.getDate() + i);
-          if (d > end) break;
-          const key = d.toISOString().slice(0, 10);
-          dailySlots[key] = {
-            timeLabel: `Day ${i + 1}`,
-            date: key,
+        // Yearly intervals (12 Months: Jan - Dec)
+        const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const yearSlots = {};
+        for (let m = 0; m < 12; m++) {
+          yearSlots[m] = {
+            timeLabel: monthNames[m],
             sales: 0,
             profit: 0,
+            khata: 0,
+            returns: 0,
             orders: 0,
           };
         }
 
         periodOrders.forEach((o) => {
-          const key = new Date(o.createdAt).toISOString().slice(0, 10);
-          if (dailySlots[key]) {
+          const m = new Date(o.createdAt).getMonth();
+          if (yearSlots[m]) {
             let cost = 0;
             (o.items || []).forEach((i) => {
               cost += Number(i.costPrice || 0) * Number(i.quantity || 1);
             });
             const rev = Number(o.grandTotal || o.total || 0);
-            dailySlots[key].sales += rev;
-            dailySlots[key].profit += rev - cost;
-            dailySlots[key].orders += 1;
+            const pm = (o.paymentMethod || 'CASH').toUpperCase();
+            yearSlots[m].sales += rev;
+            yearSlots[m].profit += (rev - cost);
+            if (pm === 'KHATA') {
+              yearSlots[m].khata += rev;
+            } else if (pm === 'SPLIT' && o.paymentDetails?.khataAmount) {
+              yearSlots[m].khata += Number(o.paymentDetails.khataAmount);
+            }
+            yearSlots[m].orders += 1;
           }
         });
 
-        timelineChart = Object.values(dailySlots).map((s) => ({
+        periodReturns.forEach((r) => {
+          const m = new Date(r.createdAt).getMonth();
+          if (yearSlots[m]) {
+            yearSlots[m].returns += Number(r.totalRefundAmount || r.refundAmount || 0);
+          }
+        });
+
+        timelineChart = Object.values(yearSlots).map((s) => ({
           timeLabel: s.timeLabel,
           sales: Math.round(s.sales * 100) / 100,
           profit: Math.round(s.profit * 100) / 100,
+          khata: Math.round(s.khata * 100) / 100,
+          returns: Math.round(s.returns * 100) / 100,
           orders: s.orders,
         }));
       }
@@ -1693,6 +2117,7 @@ const getVisualAnalytics = async (req, res, next) => {
           netProfit,
           profitMargin,
           marketUdhar: Math.round(marketUdhar * 100) / 100,
+          totalReturns: Math.round(totalReturns * 100) / 100,
           totalOrders,
           averageOrderValue,
         },
@@ -1706,10 +2131,11 @@ const getVisualAnalytics = async (req, res, next) => {
     // ==========================================
     // MONGODB $FACET AGGREGATION PIPELINE
     // ==========================================
+    const safeTenantId = mongoose.Types.ObjectId.isValid(tenantId) ? new mongoose.Types.ObjectId(tenantId) : tenantId;
     const facetResult = await Order.aggregate([
       {
         $match: {
-          tenantId: new mongoose.Types.ObjectId(tenantId),
+          tenantId: safeTenantId,
           status: 'completed',
           createdAt: { $gte: start, $lte: end },
         },
@@ -1887,6 +2313,132 @@ const getVisualAnalytics = async (req, res, next) => {
       };
     });
 
+    // Timeline Chart generation for MongoDB branch
+    let mongoTimelineChart = [];
+    if (normalizedPeriod === 'daily') {
+      const hourlyBuckets = [
+        { hour: 9, timeLabel: '9 AM' },
+        { hour: 12, timeLabel: '12 PM' },
+        { hour: 15, timeLabel: '3 PM' },
+        { hour: 18, timeLabel: '6 PM' },
+        { hour: 21, timeLabel: '9 PM' },
+      ];
+      const bucketMap = {};
+      hourlyBuckets.forEach((b) => {
+        bucketMap[b.hour] = { timeLabel: b.timeLabel, sales: 0, profit: 0, khata: 0, returns: 0, orders: 0 };
+      });
+      (facets.recentOrders || []).forEach((o) => {
+        const ordDate = new Date(o.createdAt);
+        const h = ordDate.getHours();
+        let matched = 9;
+        if (h >= 20) matched = 21;
+        else if (h >= 17) matched = 18;
+        else if (h >= 14) matched = 15;
+        else if (h >= 11) matched = 12;
+        else matched = 9;
+        const rev = Number(o.grandTotal || o.total || 0);
+        let cost = 0;
+        (o.items || []).forEach((i) => { cost += Number(i.costPrice || 0) * Number(i.quantity || 1); });
+        bucketMap[matched].sales += rev;
+        bucketMap[matched].profit += (rev - cost);
+        if ((o.paymentMethod || '').toUpperCase() === 'KHATA') bucketMap[matched].khata += rev;
+        bucketMap[matched].orders += 1;
+      });
+      mongoTimelineChart = hourlyBuckets.map((b) => ({
+        timeLabel: b.timeLabel,
+        sales: Math.round(bucketMap[b.hour].sales * 100) / 100,
+        profit: Math.round(bucketMap[b.hour].profit * 100) / 100,
+        khata: Math.round(bucketMap[b.hour].khata * 100) / 100,
+        returns: 0,
+        orders: bucketMap[b.hour].orders,
+      }));
+    } else if (normalizedPeriod === 'weekly') {
+      const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+      const weekSlots = {};
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(start);
+        d.setDate(d.getDate() + i);
+        const key = getLocalDateKey(d);
+        weekSlots[key] = { timeLabel: dayNames[i], sales: 0, profit: 0, khata: 0, returns: 0, orders: 0 };
+      }
+      (facets.recentOrders || []).forEach((o) => {
+        const key = getLocalDateKey(o.createdAt);
+        if (weekSlots[key]) {
+          const rev = Number(o.grandTotal || o.total || 0);
+          let cost = 0;
+          (o.items || []).forEach((i) => { cost += Number(i.costPrice || 0) * Number(i.quantity || 1); });
+          weekSlots[key].sales += rev;
+          weekSlots[key].profit += (rev - cost);
+          if ((o.paymentMethod || '').toUpperCase() === 'KHATA') weekSlots[key].khata += rev;
+          weekSlots[key].orders += 1;
+        }
+      });
+      mongoTimelineChart = Object.values(weekSlots).map((s) => ({
+        timeLabel: s.timeLabel,
+        sales: Math.round(s.sales * 100) / 100,
+        profit: Math.round(s.profit * 100) / 100,
+        khata: Math.round(s.khata * 100) / 100,
+        returns: 0,
+        orders: s.orders,
+      }));
+    } else if (normalizedPeriod === 'monthly') {
+      const monthWeeks = [
+        { timeLabel: 'Week 1', startDay: 1, endDay: 7 },
+        { timeLabel: 'Week 2', startDay: 8, endDay: 14 },
+        { timeLabel: 'Week 3', startDay: 15, endDay: 21 },
+        { timeLabel: 'Week 4', startDay: 22, endDay: 31 },
+      ];
+      const weekMap = {};
+      monthWeeks.forEach((w, idx) => {
+        weekMap[idx] = { timeLabel: w.timeLabel, sales: 0, profit: 0, khata: 0, returns: 0, orders: 0 };
+      });
+      (facets.recentOrders || []).forEach((o) => {
+        const dom = new Date(o.createdAt).getDate();
+        const wIdx = dom <= 7 ? 0 : dom <= 14 ? 1 : dom <= 21 ? 2 : 3;
+        const rev = Number(o.grandTotal || o.total || 0);
+        let cost = 0;
+        (o.items || []).forEach((i) => { cost += Number(i.costPrice || 0) * Number(i.quantity || 1); });
+        weekMap[wIdx].sales += rev;
+        weekMap[wIdx].profit += (rev - cost);
+        if ((o.paymentMethod || '').toUpperCase() === 'KHATA') weekMap[wIdx].khata += rev;
+        weekMap[wIdx].orders += 1;
+      });
+      mongoTimelineChart = Object.values(weekMap).map((s) => ({
+        timeLabel: s.timeLabel,
+        sales: Math.round(s.sales * 100) / 100,
+        profit: Math.round(s.profit * 100) / 100,
+        khata: Math.round(s.khata * 100) / 100,
+        returns: 0,
+        orders: s.orders,
+      }));
+    } else {
+      const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const yearSlots = {};
+      for (let m = 0; m < 12; m++) {
+        yearSlots[m] = { timeLabel: monthNames[m], sales: 0, profit: 0, khata: 0, returns: 0, orders: 0 };
+      }
+      (facets.recentOrders || []).forEach((o) => {
+        const m = new Date(o.createdAt).getMonth();
+        if (yearSlots[m]) {
+          const rev = Number(o.grandTotal || o.total || 0);
+          let cost = 0;
+          (o.items || []).forEach((i) => { cost += Number(i.costPrice || 0) * Number(i.quantity || 1); });
+          yearSlots[m].sales += rev;
+          yearSlots[m].profit += (rev - cost);
+          if ((o.paymentMethod || '').toUpperCase() === 'KHATA') yearSlots[m].khata += rev;
+          yearSlots[m].orders += 1;
+        }
+      });
+      mongoTimelineChart = Object.values(yearSlots).map((s) => ({
+        timeLabel: s.timeLabel,
+        sales: Math.round(s.sales * 100) / 100,
+        profit: Math.round(s.profit * 100) / 100,
+        khata: Math.round(s.khata * 100) / 100,
+        returns: 0,
+        orders: s.orders,
+      }));
+    }
+
     return res.status(200).json({
       success: true,
       period: normalizedPeriod,
@@ -1902,10 +2454,11 @@ const getVisualAnalytics = async (req, res, next) => {
         netProfit,
         profitMargin,
         marketUdhar,
+        totalReturns: 0,
         totalOrders,
         averageOrderValue,
       },
-      timelineChart: [],
+      timelineChart: mongoTimelineChart,
       paymentMethods,
       topProducts,
       recentOrders,

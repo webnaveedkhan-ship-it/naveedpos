@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const khataTransactionSchema = new mongoose.Schema({
   type: {
     type: String,
-    enum: ['UDHAR_GIVEN', 'PAYMENT_RECEIVED'],
+    enum: ['UDHAR_GIVEN', 'PAYMENT_RECEIVED', 'RETURN_CREDIT', 'CREDIT', 'WASOOLI'],
     required: true,
   },
   amount: {
@@ -41,6 +41,12 @@ const khataTransactionSchema = new mongoose.Schema({
     type: String,
     default: '',
   },
+  clientTxnId: {
+    type: String,
+    default: '',
+    index: true,
+    trim: true,
+  },
 });
 
 const customerKhataSchema = new mongoose.Schema(
@@ -67,6 +73,16 @@ const customerKhataSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    shopName: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    routeArea: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     creditLimit: {
       type: Number,
       default: 0, // 0 = unlimited or max threshold
@@ -88,6 +104,19 @@ const customerKhataSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+// Virtual field currentBalance alias to totalDebt
+customerKhataSchema
+  .virtual('currentBalance')
+  .get(function () {
+    return this.totalDebt;
+  })
+  .set(function (val) {
+    this.totalDebt = val;
+  });
+
+customerKhataSchema.set('toJSON', { virtuals: true });
+customerKhataSchema.set('toObject', { virtuals: true });
 
 // Compound unique index: A phone number must be unique within a tenant store
 customerKhataSchema.index({ tenantId: 1, phone: 1 }, { unique: true });

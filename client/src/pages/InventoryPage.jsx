@@ -5,6 +5,13 @@ import { useAuth } from '../context/AuthContext';
 import { formatCurrency } from '../utils/currency';
 import StockBadge from '../components/inventory/StockBadge';
 import ProductModal from '../components/inventory/ProductModal';
+import BarcodeCameraModal from '../components/common/BarcodeCameraModal';
+import {
+  useBarcodeScanner,
+  parseBarcodePayload,
+  playScanBeep,
+  playErrorBeep,
+} from '../utils/barcodeScanner';
 import {
   Package,
   Plus,
@@ -18,15 +25,10 @@ import {
   Barcode,
   Zap,
   Layers,
+  Camera,
+  Sparkles,
+  X,
 } from 'lucide-react';
-
-const INDUSTRY_FILTERS = [
-  { id: 'All', label: 'All Industries', icon: '🌐' },
-  { id: 'GENERAL_STORE', label: 'General Store', icon: '🏬' },
-  { id: 'FOOTWEAR', label: 'Shoes / Footwear', icon: '👟' },
-  { id: 'GARMENTS', label: 'Garments & Apparel', icon: '👕' },
-  { id: 'PERFUME', label: 'Perfumes', icon: '🧴' },
-];
 
 const getIndustryBadge = (bType) => {
   switch ((bType || '').toUpperCase()) {
@@ -35,20 +37,30 @@ const getIndustryBadge = (bType) => {
     case 'GARMENTS':
       return { label: '👕 Garments', cls: 'bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300' };
     case 'PERFUME':
-      return { label: '🧴 Perfume', cls: 'bg-pink-100 text-pink-800 dark:bg-pink-950/60 dark:text-pink-300' };
+      return { label: '🧪 Perfume', cls: 'bg-pink-100 text-pink-800 dark:bg-pink-950/60 dark:text-pink-300' };
+    case 'COSMETICS':
+      return { label: '💄 Cosmetics', cls: 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300' };
+    case 'PHARMACY':
+      return { label: '💊 Pharmacy', cls: 'bg-teal-100 text-teal-800 dark:bg-teal-950/60 dark:text-teal-300' };
+    case 'WHOLESALE':
+      return { label: '📦 Wholesale', cls: 'bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300' };
+    case 'RESTAURANT':
+    case 'RESTAURANT_CAFE':
+      return { label: '🍔 Restaurant', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300' };
+    case 'SUPERMARKET':
     case 'GENERAL_STORE':
     default:
-      return { label: '🏬 General', cls: 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300' };
+      return { label: '🛒 Supermarket', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300' };
   }
 };
 
 const InventoryPage = () => {
-  const { isAdmin } = useAuth();
+  const { user, isAdmin, businessType: authBusinessType } = useAuth();
+  const activeBusinessType = (user?.businessType || authBusinessType || localStorage.getItem('naveedpos_business_type') || 'GENERAL_STORE').toUpperCase();
 
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState(['All']);
   const [selectedCategory, setSelectedCategory] = useState('All');
-  const [selectedIndustry, setSelectedIndustry] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
   const [lowStockOnly, setLowStockOnly] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -63,10 +75,147 @@ const InventoryPage = () => {
   const [editingProduct, setEditingProduct] = useState(null);
   const [notification, setNotification] = useState(null);
   const [seedingDemo, setSeedingDemo] = useState(false);
+  const [isCameraScannerOpen, setIsCameraScannerOpen] = useState(false);
+  const [highlightedProductId, setHighlightedProductId] = useState(null);
+  const [pendingBarcodeData, setPendingBarcodeData] = useState(null);
+  const [newBarcodeNotification, setNewBarcodeNotification] = useState(null);
 
   const showNotification = (message, type = 'success') => {
     setNotification({ message, type });
     setTimeout(() => setNotification(null), 3000);
+  };
+
+  // Smart Barcode / QR Scanning Handler (Both Hardware USB/Bluetooth and Camera)
+  const processInventoryScan = useCallback(
+    async (scannedCode, parsedPayload) => {
+      if (!scannedCode) return;
+      const code = String(scannedCode).trim().toUpperCase();
+      const parsed = parsedPayload || parseBarcodePayload(code);
+      const cleanCode = (parsed.barcode || code).toUpperCase();
+
+      const normalizeCode = (val) => String(val || '').trim().toUpperCase();
+      const stripLeadingZeros = (val) => normalizeCode(val).replace(/^0+/, '');
+
+      const normCode = normalizeCode(code);
+      const normClean = normalizeCode(cleanCode);
+      const strippedClean = stripLeadingZeros(cleanCode);
+
+      let foundProduct = null;
+
+      // 1. Check loaded products first
+      for (const p of products) {
+        if (!p) continue;
+        const pBarcode = normalizeCode(p.barcode);
+        const pSku = normalizeCode(p.sku);
+
+        if (
+          pBarcode === normCode ||
+          pSku === normCode ||
+          pBarcode === normClean ||
+          pSku === normClean ||
+          (strippedClean.length > 5 && stripLeadingZeros(pBarcode) === strippedClean) ||
+          (strippedClean.length > 5 && stripLeadingZeros(pSku) === strippedClean)
+        ) {
+          foundProduct = p;
+          break;
+        }
+
+        if (Array.isArray(p.variants)) {
+          const v = p.variants.find((vr) => {
+            const vSku = normalizeCode(vr.sku);
+            const vBarcode = normalizeCode(vr.barcode);
+            return (
+              vSku === normCode ||
+              vBarcode === normCode ||
+              vSku === normClean ||
+              vBarcode === normClean ||
+              (strippedClean.length > 5 && stripLeadingZeros(vSku) === strippedClean) ||
+              (strippedClean.length > 5 && stripLeadingZeros(vBarcode) === strippedClean)
+            );
+          });
+          if (v) {
+            foundProduct = p;
+            break;
+          }
+        }
+      }
+
+      // 2. If not found in current page, query API to see if it exists in store catalog
+      if (!foundProduct) {
+        try {
+          const res = await productService.getProducts({
+            search: cleanCode,
+            businessType: activeBusinessType,
+            all: 'true',
+          });
+          const fetchedList = Array.isArray(res?.data?.products) ? res.data.products : [];
+          foundProduct = fetchedList.find((p) => {
+            const pBarcode = normalizeCode(p.barcode);
+            const pSku = normalizeCode(p.sku);
+            return (
+              pBarcode === normCode ||
+              pSku === normCode ||
+              pBarcode === normClean ||
+              pSku === normClean ||
+              (strippedClean.length > 5 && stripLeadingZeros(pBarcode) === strippedClean)
+            );
+          });
+          if (foundProduct) {
+            setProducts((prev) => [foundProduct, ...(Array.isArray(prev) ? prev : [])]);
+          }
+        } catch (_) {}
+      }
+
+      // 3. If found: Open / Highlight for fast stock addition or editing
+      if (foundProduct) {
+        playScanBeep();
+        setHighlightedProductId(foundProduct._id);
+        setSearchTerm(cleanCode);
+        setPage(1);
+        setEditingProduct(foundProduct);
+        setPendingBarcodeData(null);
+        setNewBarcodeNotification(null);
+        setIsModalOpen(true);
+        showNotification(
+          `Scanned: "${foundProduct.title}" — Opened for quick stock update`,
+          'success'
+        );
+        setTimeout(() => setHighlightedProductId(null), 6000);
+        return;
+      }
+
+      // 4. If NOT found: Show "New Barcode — Add to Catalog Once"
+      playErrorBeep();
+      const newBarcodeData = {
+        barcode: cleanCode,
+        sku: cleanCode,
+        batchNumber: parsed.batchNumber || '',
+        expiryDate: parsed.expiryDate || '',
+      };
+      setPendingBarcodeData(newBarcodeData);
+      setEditingProduct(null);
+      setNewBarcodeNotification({
+        code: cleanCode,
+        parsedData: newBarcodeData,
+      });
+      setIsModalOpen(true);
+      showNotification(
+        `New Barcode: ${cleanCode} — Add to Catalog Once`,
+        'info'
+      );
+    },
+    [products, activeBusinessType]
+  );
+
+  // Physical Barcode Scanner listener (USB / Bluetooth) on Inventory
+  useBarcodeScanner((code, parsed) => processInventoryScan(code, parsed), {
+    enabled: !isModalOpen && !isCameraScannerOpen,
+    minLength: 3,
+  });
+
+  // Live Camera Scanner callback
+  const handleCameraScanned = (scannedCode, parsed) => {
+    processInventoryScan(scannedCode, parsed);
   };
 
   const safeProducts = Array.isArray(products) ? products.filter(Boolean) : [];
@@ -74,8 +223,8 @@ const InventoryPage = () => {
   const handleSeedDummyProducts = async () => {
     try {
       setSeedingDemo(true);
-      const res = await productService.seedDummyProducts();
-      showNotification(res.data?.message || '27 Pakistani retail demo products loaded successfully');
+      const res = await productService.seedDummyProducts({ businessType: activeBusinessType, force: true });
+      showNotification(res.data?.message || 'Authentic Pakistani retail demo products loaded successfully');
       await fetchProducts();
       await fetchCategories();
     } catch (err) {
@@ -94,7 +243,7 @@ const InventoryPage = () => {
         limit: 15,
         search: searchTerm,
         category: selectedCategory !== 'All' ? selectedCategory : undefined,
-        businessType: selectedIndustry !== 'All' ? selectedIndustry : undefined,
+        businessType: activeBusinessType,
         lowStock: lowStockOnly ? 'true' : 'false',
       };
 
@@ -113,11 +262,11 @@ const InventoryPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [page, searchTerm, selectedCategory, selectedIndustry, lowStockOnly]);
+  }, [page, searchTerm, selectedCategory, activeBusinessType, lowStockOnly]);
 
   const fetchCategories = useCallback(async () => {
     try {
-      const res = await productService.getCategories();
+      const res = await productService.getCategories({ businessType: activeBusinessType });
       if (res.data?.success) {
         const rawCats = Array.isArray(res.data.categories) ? res.data.categories : [];
         setCategories(['All', ...rawCats.filter(Boolean)]);
@@ -128,7 +277,7 @@ const InventoryPage = () => {
       console.error('Error fetching categories:', err);
       setCategories(['All']);
     }
-  }, []);
+  }, [activeBusinessType]);
 
   useEffect(() => {
     fetchProducts();
@@ -191,7 +340,7 @@ const InventoryPage = () => {
         <div>
           <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
             <Package className="w-6 h-6 text-brand-600" />
-            Inventory &amp; Multi-Industry Catalog
+            Inventory &amp; Product Catalog
           </h1>
           <p className="text-xs text-slate-500 mt-1">
             Manage product items, prices, barcodes, industry variants, and low-stock alerts ({totalCount} total products)
@@ -212,10 +361,10 @@ const InventoryPage = () => {
             <>
               <button
                 type="button"
-                onClick={handleSeedDummyProducts}
+                onClick={() => handleSeedDummyProducts()}
                 disabled={seedingDemo}
                 className="min-h-[44px] flex items-center space-x-1.5 px-3.5 py-2 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 font-bold text-xs rounded-xl shadow-xs active:scale-[0.97] transition disabled:opacity-50"
-                title="Load 27 authentic Pakistani retail demo products across all categories"
+                title="Load authentic Pakistani demo products tailored to your store"
               >
                 <Zap className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 <span>{seedingDemo ? 'Loading...' : '⚡ Load Demo Products'}</span>
@@ -244,30 +393,47 @@ const InventoryPage = () => {
         </div>
       )}
 
-      {/* Multi-Industry Filter Pill Selector */}
-      <div className="flex items-center gap-1.5 mb-3 overflow-x-auto pb-1 scrollbar-none">
-        {INDUSTRY_FILTERS.map((ind) => {
-          const active = selectedIndustry === ind.id;
-          return (
+      {/* 1-Tap Notification: New Barcode — Add to Catalog Once */}
+      {newBarcodeNotification && (
+        <div className="mb-4 bg-slate-900/95 text-white border-2 border-amber-500/80 p-3 sm:p-4 rounded-2xl shadow-xl flex flex-col sm:flex-row items-center justify-between gap-3 animate-fadeIn">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 flex-shrink-0">
+              <Barcode className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-amber-400 text-[11px] uppercase font-black tracking-wider flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>New Barcode — Add to Catalog Once</span>
+              </div>
+              <div className="text-xs font-bold text-slate-200">
+                Scanned code <span className="font-mono text-amber-300 font-extrabold">{newBarcodeNotification.code}</span> not in store catalog.
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 self-end sm:self-center">
             <button
-              key={ind.id}
               type="button"
               onClick={() => {
-                setSelectedIndustry(ind.id);
-                setPage(1);
+                setEditingProduct(null);
+                setPendingBarcodeData(newBarcodeNotification.parsedData);
+                setIsModalOpen(true);
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition flex items-center space-x-1.5 ${
-                active
-                  ? 'bg-brand-600 text-white shadow-sm ring-2 ring-brand-500/30'
-                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300'
-              }`}
+              className="px-3.5 py-1.5 text-xs font-extrabold bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl shadow-md transition active:scale-95 flex items-center gap-1.5"
             >
-              <span>{ind.icon}</span>
-              <span>{ind.label}</span>
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add to Inventory</span>
             </button>
-          );
-        })}
-      </div>
+            <button
+              type="button"
+              onClick={() => setNewBarcodeNotification(null)}
+              className="p-1.5 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-white transition"
+              title="Dismiss"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Filters & Search Toolbar */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 sm:p-4 shadow-xs mb-6 flex flex-col md:flex-row items-center gap-3">
@@ -283,9 +449,18 @@ const InventoryPage = () => {
               setSearchTerm(e.target.value);
               setPage(1);
             }}
-            placeholder="Search by title, SKU, or variant size/color..."
-            className="w-full min-h-[44px] pl-9 pr-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-brand-500 text-slate-900 dark:text-white"
+            placeholder="Search by title, SKU, or scan barcode..."
+            className="w-full min-h-[44px] pl-9 pr-24 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-brand-500 text-slate-900 dark:text-white"
           />
+          <button
+            type="button"
+            onClick={() => setIsCameraScannerOpen(true)}
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[32px] px-2.5 flex items-center gap-1.5 text-xs font-bold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/60 border border-sky-300 dark:border-sky-800 rounded-lg transition active:scale-95 shadow-xs"
+            title="Scan physical barcode or QR code with Camera"
+          >
+            <Camera className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+            <span>Scan</span>
+          </button>
         </div>
 
         {/* Category Dropdown */}
@@ -298,9 +473,9 @@ const InventoryPage = () => {
             }}
             className="w-full min-h-[44px] px-3 py-2 text-base sm:text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-brand-500 text-slate-900 dark:text-white"
           >
-            {categories.map((c) => (
+            {(Array.isArray(categories) ? categories : ['All']).filter(Boolean).map((c) => (
               <option key={c} value={c}>
-                Category: {c}
+                {c === 'All' ? 'All Categories' : `Category: ${c}`}
               </option>
             ))}
           </select>
@@ -341,7 +516,7 @@ const InventoryPage = () => {
                 <div className="flex items-center justify-center gap-2 flex-wrap">
                   <button
                     type="button"
-                    onClick={handleSeedDummyProducts}
+                    onClick={() => handleSeedDummyProducts()}
                     disabled={seedingDemo}
                     className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-sm transition active:scale-95 inline-flex items-center space-x-1.5 disabled:opacity-50"
                   >
@@ -375,12 +550,27 @@ const InventoryPage = () => {
               const marginPct = price > 0 ? ((profit / price) * 100).toFixed(0) : 0;
               const indBadge = getIndustryBadge(item.businessType);
 
+              const isHighlighted = highlightedProductId === item._id;
+
               return (
-                <div key={item._id} className="p-3.5 space-y-2.5 bg-slate-50/50 dark:bg-slate-950/40">
+                <div
+                  key={item._id}
+                  id={`product-card-${item._id}`}
+                  className={`p-3.5 space-y-2.5 transition duration-300 ${
+                    isHighlighted
+                      ? 'bg-amber-100/90 dark:bg-amber-950/80 ring-2 ring-amber-500 rounded-2xl shadow-lg'
+                      : 'bg-slate-50/50 dark:bg-slate-950/40'
+                  }`}
+                >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex-1 min-w-0">
-                      <div className="font-bold text-slate-900 dark:text-white text-sm leading-tight">
-                        {prodTitle}
+                      <div className="font-bold text-slate-900 dark:text-white text-sm leading-tight flex items-center gap-1.5">
+                        <span>{prodTitle}</span>
+                        {isHighlighted && (
+                          <span className="text-[10px] font-black bg-amber-500 text-white px-1.5 py-0.5 rounded animate-pulse">
+                            🎯 Scanned
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                         <span className="font-mono font-semibold bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded text-[10px] text-slate-700 dark:text-slate-300">
@@ -392,16 +582,29 @@ const InventoryPage = () => {
                         <span className="text-[11px] text-slate-500 font-medium">
                           {item.category}
                         </span>
-                        {item.variants && item.variants.length > 0 && (
-                          <span className="text-[10px] font-bold bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 px-1.5 py-0.5 rounded">
-                            {item.variants.length} variants
-                          </span>
-                        )}
+                        {item.variants && item.variants.length > 0 && (() => {
+                          const uniqueColors = [...new Set(item.variants.map((v) => v.color).filter(Boolean))];
+                          const uniqueSizes = [...new Set(item.variants.map((v) => v.size).filter(Boolean))];
+                          return (
+                            <span className="text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 px-1.5 py-0.5 rounded border border-emerald-200 dark:border-emerald-800/80">
+                              {indBadge.label.split(' ')[0]} {uniqueSizes.length > 0 ? `Sizes: ${uniqueSizes.join(', ')}` : `${item.variants.length} variants`}
+                              {uniqueColors.length > 0 ? ` • Colors: ${uniqueColors.join(', ')}` : ''}
+                            </span>
+                          );
+                        })()}
                       </div>
                     </div>
                     <div className="text-right flex-shrink-0">
                       <div className="text-sm font-extrabold text-slate-900 dark:text-white">
-                        {formatCurrency(price)}
+                        {(() => {
+                          const vPrices = Array.isArray(item.variants)
+                            ? item.variants.map((v) => Number(v.price ?? v.salePrice ?? price)).filter((n) => n > 0)
+                            : [];
+                          if (vPrices.length > 1 && Math.min(...vPrices) !== Math.max(...vPrices)) {
+                            return `${formatCurrency(Math.min(...vPrices))} – ${Math.max(...vPrices).toLocaleString()}`;
+                          }
+                          return formatCurrency(price);
+                        })()}
                       </div>
                       {isAdmin && (
                         <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">
@@ -412,10 +615,16 @@ const InventoryPage = () => {
                   </div>
 
                   <div className="flex items-center justify-between pt-1 border-t border-slate-200/60 dark:border-slate-800/80">
-                    <StockBadge
-                      stockQuantity={stock}
-                      lowStockAlert={minAlert}
-                    />
+                    {item.isAvailable === false ? (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                        Out of Stock (Menu Off)
+                      </span>
+                    ) : (
+                      <StockBadge
+                        stockQuantity={stock}
+                        lowStockAlert={minAlert}
+                      />
+                    )}
 
                     {isAdmin && (
                       <div className="flex items-center space-x-1.5">
@@ -493,7 +702,7 @@ const InventoryPage = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={handleSeedDummyProducts}
+                            onClick={() => handleSeedDummyProducts()}
                             disabled={seedingDemo}
                             className="px-3.5 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl shadow-sm transition active:scale-95 inline-flex items-center space-x-1.5 disabled:opacity-50"
                           >
@@ -518,20 +727,37 @@ const InventoryPage = () => {
                   const marginPct = price > 0 ? ((profit / price) * 100).toFixed(0) : 0;
                   const indBadge = getIndustryBadge(item.businessType);
 
+                  const isHighlighted = highlightedProductId === item._id;
+
                   return (
                     <tr
                       key={item._id}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-850/60 transition"
+                      id={`product-row-${item._id}`}
+                      className={`transition duration-300 ${
+                        isHighlighted
+                          ? 'bg-amber-100/90 dark:bg-amber-950/80 ring-2 ring-amber-500 font-semibold'
+                          : 'hover:bg-slate-50/80 dark:hover:bg-slate-850/60'
+                      }`}
                     >
                       {/* Product Name */}
                       <td className="py-3 px-4">
                         <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                           <span>{prodTitle}</span>
-                          {item.variants && item.variants.length > 0 && (
-                            <span className="text-[10px] font-bold bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 px-1.5 py-0.5 rounded">
-                              {item.variants.length} variants
+                          {isHighlighted && (
+                            <span className="text-[10px] font-black bg-amber-500 text-white px-1.5 py-0.5 rounded animate-pulse">
+                              🎯 Scanned Target
                             </span>
                           )}
+                          {item.variants && item.variants.length > 0 && (() => {
+                            const uniqueColors = [...new Set(item.variants.map((v) => v.color).filter(Boolean))];
+                            const uniqueSizes = [...new Set(item.variants.map((v) => v.size).filter(Boolean))];
+                            return (
+                              <span className="text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 px-1.5 py-0.5 rounded border border-emerald-200 dark:border-emerald-800/80">
+                                {indBadge.label.split(' ')[0]} {uniqueSizes.length > 0 ? `Sizes: ${uniqueSizes.join(', ')}` : `${item.variants.length} variants`}
+                                {uniqueColors.length > 0 ? ` • ${uniqueColors.join(', ')}` : ''}
+                              </span>
+                            );
+                          })()}
                         </div>
                         {item.description && (
                           <div className="text-[10px] text-slate-400 truncate max-w-xs">
@@ -560,8 +786,16 @@ const InventoryPage = () => {
                       </td>
 
                       {/* Price */}
-                      <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">
-                        {formatCurrency(price)}
+                      <td className="py-3 px-4 font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                        {(() => {
+                          const vPrices = Array.isArray(item.variants)
+                            ? item.variants.map((v) => Number(v.price ?? v.salePrice ?? price)).filter((n) => n > 0)
+                            : [];
+                          if (vPrices.length > 1 && Math.min(...vPrices) !== Math.max(...vPrices)) {
+                            return `${formatCurrency(Math.min(...vPrices))} – ${Math.max(...vPrices).toLocaleString()}`;
+                          }
+                          return formatCurrency(price);
+                        })()}
                       </td>
 
                       {/* Cost Price (Admin) */}
@@ -588,10 +822,16 @@ const InventoryPage = () => {
 
                       {/* Stock Level Badge */}
                       <td className="py-3 px-4">
-                        <StockBadge
-                          stockQuantity={stock}
-                          lowStockAlert={minAlert}
-                        />
+                        {item.isAvailable === false ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                            Out of Stock (Menu Off)
+                          </span>
+                        ) : (
+                          <StockBadge
+                            stockQuantity={stock}
+                            lowStockAlert={minAlert}
+                          />
+                        )}
                       </td>
 
                       {/* Actions */}
@@ -655,10 +895,26 @@ const InventoryPage = () => {
       {/* Add / Edit Product Modal */}
       <ProductModal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        onClose={() => {
+          setIsModalOpen(false);
+          setEditingProduct(null);
+          setPendingBarcodeData(null);
+        }}
         onSave={handleSaveProduct}
         product={editingProduct}
         categories={categories}
+        initialBarcode={typeof pendingBarcodeData?.barcode === 'string' ? pendingBarcodeData.barcode : ''}
+        initialData={pendingBarcodeData}
+      />
+
+      {/* Camera Barcode & QR Scanner Modal */}
+      <BarcodeCameraModal
+        isOpen={isCameraScannerOpen}
+        onClose={() => setIsCameraScannerOpen(false)}
+        onScan={handleCameraScanned}
+        autoCloseOnScan={true}
+        title="Inventory Barcode & QR Scanner"
+        subtitle="Scan item to find in inventory or quick edit stock"
       />
     </div>
   );

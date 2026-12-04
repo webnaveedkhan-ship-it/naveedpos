@@ -1,10 +1,12 @@
 import React from 'react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { OfflineSyncProvider } from './context/OfflineSyncContext';
 import { CartProvider } from './context/CartContext';
 import LoginPage from './pages/LoginPage';
 import SignUpPage from './pages/SignUpPage';
 import LandingDashboardPage from './pages/LandingDashboardPage';
+import SolutionsDetailPage from './pages/SolutionsDetailPage';
 import BarcodeGeneratorPage from './pages/BarcodeGeneratorPage';
 import SuppliersPage from './pages/SuppliersPage';
 import ReportsPage from './pages/ReportsPage';
@@ -72,9 +74,12 @@ const ProtectedRoute = ({ children, allowedRoles = [] }) => {
   const effectiveRole = (effectiveUser?.role || '').toUpperCase();
   const effectiveEmail = (effectiveUser?.email || '').toLowerCase();
   const isSuperAdmin =
-    effectiveRole === 'SUPER_ADMIN' ||
-    effectiveRole === 'SUPERADMIN' ||
-    effectiveEmail === 'naveed@naveedpos.com';
+    (effectiveEmail === 'web.naveedkhan@gmail.com' || effectiveEmail === 'naveed@naveedpos.com') &&
+    (effectiveRole === 'SUPER_ADMIN' || effectiveRole === 'SUPERADMIN') &&
+    !effectiveUser?.tenantId &&
+    effectiveUser?.businessType !== 'RESTAURANT_CAFE' &&
+    effectiveUser?.businessType !== 'PHARMACY' &&
+    effectiveUser?.businessType !== 'WHOLESALE';
 
   // 1. Strict Isolation: Super Admin route requested
   if (allowedRoles.includes('SUPER_ADMIN')) {
@@ -129,15 +134,34 @@ const RootRedirect = () => {
   const effectiveRole = (effectiveUser?.role || '').toUpperCase();
   const effectiveEmail = (effectiveUser?.email || '').toLowerCase();
   const isSuperAdmin =
-    effectiveRole === 'SUPER_ADMIN' ||
-    effectiveRole === 'SUPERADMIN' ||
-    effectiveEmail === 'naveed@naveedpos.com';
+    (effectiveEmail === 'web.naveedkhan@gmail.com' || effectiveEmail === 'naveed@naveedpos.com') &&
+    (effectiveRole === 'SUPER_ADMIN' || effectiveRole === 'SUPERADMIN') &&
+    !effectiveUser?.tenantId &&
+    effectiveUser?.businessType !== 'RESTAURANT_CAFE' &&
+    effectiveUser?.businessType !== 'PHARMACY' &&
+    effectiveUser?.businessType !== 'WHOLESALE';
 
   if (isSuperAdmin && !isImpersonating) {
     return <Navigate to="/super-admin" replace />;
   }
 
   return <Navigate to="/dashboard" replace />;
+};
+
+const SolutionRedirect = () => {
+  const { industry } = useParams();
+  const raw = (industry || '').toLowerCase();
+  let normalized = 'GENERAL_STORE';
+  if (raw.includes('footwear') || raw.includes('shoe')) normalized = 'FOOTWEAR';
+  else if (raw.includes('garment') || raw.includes('boutique') || raw.includes('cloth')) normalized = 'GARMENTS';
+  else if (raw.includes('perfume') || raw.includes('attar') || raw.includes('fragrance')) normalized = 'PERFUME';
+  else if (raw.includes('cosmetic') || raw.includes('beauty') || raw.includes('makeup')) normalized = 'COSMETICS';
+  else if (raw.includes('restaurant') || raw.includes('cafe') || raw.includes('food') || raw.includes('dine')) normalized = 'RESTAURANT_CAFE';
+  else if (raw.includes('pharma') || raw.includes('medical') || raw.includes('medicine') || raw.includes('chemist')) normalized = 'PHARMACY';
+  else if (raw.includes('wholesale') || raw.includes('distribution') || raw.includes('fmcg') || raw.includes('bulk') || raw.includes('carton')) normalized = 'WHOLESALE';
+  else if (raw.includes('supermart') || raw.includes('kiryana') || raw.includes('general')) normalized = 'GENERAL_STORE';
+
+  return <Navigate to={`/free-trial?industry=${normalized}`} replace />;
 };
 
 // ----------------------------------------------------------------------
@@ -147,14 +171,17 @@ function App() {
   return (
     <ErrorBoundary>
       <AuthProvider>
-        <CartProvider>
-          <Routes>
+        <OfflineSyncProvider>
+          <CartProvider>
+            <Routes>
             {/* ========================================================== */}
             {/* A. PUBLIC AUTHENTICATION & ONBOARDING ROUTES               */}
             {/* ========================================================== */}
             <Route path="/home" element={<LandingDashboardPage />} />
             <Route path="/landing" element={<LandingDashboardPage />} />
             <Route path="/showcase" element={<LandingDashboardPage />} />
+            <Route path="/solutions/:industry" element={<SolutionsDetailPage />} />
+            <Route path="/solution/:industry" element={<SolutionsDetailPage />} />
             <Route path="/login" element={<LoginPage defaultTab="login" />} />
             <Route path="/store-login" element={<LoginPage defaultTab="login" />} />
             <Route path="/register" element={<SignUpPage />} />
@@ -241,8 +268,9 @@ function App() {
             <Route path="*" element={<RootRedirect />} />
           </Routes>
         </CartProvider>
-      </AuthProvider>
-    </ErrorBoundary>
+      </OfflineSyncProvider>
+    </AuthProvider>
+  </ErrorBoundary>
   );
 }
 

@@ -1,6 +1,6 @@
 import React from 'react';
-import DashboardPage from '../DashboardPage';
+import Dashboard from './Dashboard';
 
 export default function StoreDashboard() {
-  return <DashboardPage />;
+  return <Dashboard />;
 }

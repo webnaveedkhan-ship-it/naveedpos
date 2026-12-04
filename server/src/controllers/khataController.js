@@ -1,7 +1,10 @@
+const mongoose = require('mongoose');
 const CustomerKhata = require('../models/CustomerKhata');
 const Tenant = require('../models/Tenant');
 const memoryStore = require('../config/memoryStore');
 const { getPlanLimits } = require('../config/plans');
+
+const isMemoryMode = () => Boolean(global.useMemoryStore || !mongoose.connection || mongoose.connection.readyState !== 1);
 
 // @desc    Get all khata customers for tenant
 // @route   GET /api/khata/customers
@@ -11,7 +14,7 @@ const getCustomers = async (req, res, next) => {
     const { search, onlyDebtors } = req.query;
     const tenantId = req.user.tenantId;
 
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       let list = memoryStore.khatas.filter((k) => k.tenantId === tenantId);
 
       if (search && search.trim() !== '') {
@@ -62,7 +65,7 @@ const getCustomerById = async (req, res, next) => {
   try {
     const tenantId = req.user.tenantId;
 
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const customer = memoryStore.khatas.find(
         (k) => k._id === req.params.id && k.tenantId === tenantId
       );
@@ -104,14 +107,14 @@ const createCustomer = async (req, res, next) => {
 
     // Check Plan Limits for Khata Customers
     let tenant;
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       tenant = (memoryStore.tenants || []).find((t) => t._id === tenantId);
     } else {
       tenant = await Tenant.findById(tenantId);
     }
 
     const limits = tenant?.planLimits || getPlanLimits(tenant?.plan);
-    const currentKhataCount = global.useMemoryStore
+    const currentKhataCount = isMemoryMode()
       ? (memoryStore.khatas || []).filter((k) => k.tenantId === tenantId).length
       : await CustomerKhata.countDocuments({ tenantId });
 
@@ -123,7 +126,7 @@ const createCustomer = async (req, res, next) => {
       });
     }
 
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const existing = memoryStore.khatas.find(
         (k) => k.tenantId === tenantId && k.phone === phone.trim()
       );
@@ -220,7 +223,7 @@ const createCustomer = async (req, res, next) => {
 // @access  Private (Store Admin, Cashier)
 const recordKhataPayment = async (req, res, next) => {
   try {
-    const { amount, notes, paymentMethod = 'CASH' } = req.body;
+    const { amount, notes, paymentMethod = 'CASH', clientTxnId = '' } = req.body;
     const tenantId = req.user.tenantId;
 
     const paymentAmount = Number(amount);
@@ -231,13 +234,28 @@ const recordKhataPayment = async (req, res, next) => {
       });
     }
 
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const matchTenant = (k) => k && (k.tenantId || '').toString() === tenantId.toString();
       const customer = memoryStore.khatas.find(
         (k) => k._id === req.params.id && matchTenant(k)
       );
       if (!customer) {
         return res.status(404).json({ success: false, message: 'Customer not found' });
+      }
+
+      // Idempotency check
+      if (clientTxnId) {
+        const existingTx = (customer.transactions || []).find((t) => t.clientTxnId === clientTxnId);
+        if (existingTx) {
+          return res.status(200).json({
+            success: true,
+            message: 'Payment already synced.',
+            transaction: existingTx,
+            currentDebt: customer.totalDebt,
+            customer,
+            alreadySynced: true,
+          });
+        }
       }
 
       const prevDebt = Number(customer.totalDebt || 0);
@@ -249,6 +267,7 @@ const recordKhataPayment = async (req, res, next) => {
         balanceAfter: newBalance,
         notes: notes || `Payment Received via ${paymentMethod} (Wasooli)`,
         paymentMethod,
+        clientTxnId: clientTxnId || '',
         date: new Date(),
         recordedBy: req.user._id,
         recordedByName: req.user.name,
@@ -273,6 +292,21 @@ const recordKhataPayment = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Customer not found' });
     }
 
+    // Idempotency check
+    if (clientTxnId) {
+      const existingTx = (customer.transactions || []).find((t) => t.clientTxnId === clientTxnId);
+      if (existingTx) {
+        return res.status(200).json({
+          success: true,
+          message: 'Payment already synced.',
+          transaction: existingTx,
+          currentDebt: customer.totalDebt,
+          customer,
+          alreadySynced: true,
+        });
+      }
+    }
+
     const prevDebt = Number(customer.totalDebt || 0);
     const newBalance = Number(Math.max(0, prevDebt - paymentAmount).toFixed(2));
     const tx = {
@@ -281,6 +315,7 @@ const recordKhataPayment = async (req, res, next) => {
       balanceAfter: newBalance,
       notes: notes || `Payment Received via ${paymentMethod} (Wasooli)`,
       paymentMethod,
+      clientTxnId: clientTxnId || '',
       date: new Date(),
       recordedBy: req.user._id,
       recordedByName: req.user.name,
@@ -319,7 +354,7 @@ const recordUdharGiven = async (req, res, next) => {
       });
     }
 
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const matchTenant = (k) => k && (k.tenantId || '').toString() === tenantId.toString();
       const customer = memoryStore.khatas.find(
         (k) => k._id === req.params.id && matchTenant(k)
@@ -399,7 +434,7 @@ const getKhataTransactions = async (req, res, next) => {
     const tenantId = req.user.tenantId;
     const { type, limit = 100 } = req.query;
 
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const matchTenant = (k) => k && (k.tenantId || '').toString() === tenantId.toString();
       const tenantCustomers = memoryStore.khatas.filter(matchTenant);
       const allTx = [];
@@ -468,7 +503,7 @@ const getKhataMetrics = async (req, res, next) => {
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
 
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const matchTenant = (k) => k && (k.tenantId || '').toString() === tenantId.toString();
       const tenantCustomers = memoryStore.khatas.filter(matchTenant);
       const totalMarketDebt = tenantCustomers.reduce((sum, c) => sum + (c.totalDebt > 0 ? c.totalDebt : 0), 0);

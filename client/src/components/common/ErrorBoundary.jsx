@@ -15,6 +15,10 @@ class ErrorBoundary extends React.Component {
     console.error('NaveedPOS UI Error Boundary caught an exception:', error, errorInfo);
   }
 
+  handleReset = () => {
+    this.setState({ hasError: false, error: null });
+  };
+
   handleReload = () => {
     this.setState({ hasError: false, error: null });
     window.location.reload();
@@ -28,7 +32,7 @@ class ErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen w-full flex items-center justify-center p-4 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+        <div className="min-h-[360px] w-full flex items-center justify-center p-4 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
           <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xl text-center space-y-4">
             <div className="w-14 h-14 bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 rounded-2xl flex items-center justify-center mx-auto shadow-sm">
               <AlertTriangle className="w-7 h-7" />
@@ -51,19 +55,18 @@ class ErrorBoundary extends React.Component {
             <div className="flex items-center gap-2 pt-2">
               <button
                 type="button"
-                onClick={this.handleReload}
-                className="flex-1 py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-md transition flex items-center justify-center space-x-1.5"
+                onClick={this.handleReset}
+                className="flex-1 py-2.5 px-4 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl shadow-md transition flex items-center justify-center space-x-1.5"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reload Page</span>
+                <span>Try Again</span>
               </button>
               <button
                 type="button"
-                onClick={this.handleGoHome}
+                onClick={this.handleReload}
                 className="flex-1 py-2.5 px-4 bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl transition flex items-center justify-center space-x-1.5"
               >
-                <Home className="w-3.5 h-3.5" />
-                <span>Return Home</span>
+                <span>Reload Page</span>
               </button>
             </div>
           </div>

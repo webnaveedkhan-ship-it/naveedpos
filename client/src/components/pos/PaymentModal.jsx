@@ -1,8 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import Modal from '../common/Modal';
+import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { orderService, khataService } from '../../services/api';
+import { useOfflineSync } from '../../context/OfflineSyncContext';
+import { queueOfflineOrder, cacheCustomers, getCachedCustomers } from '../../utils/offlineDb';
 import { formatCurrency, PAKISTANI_BANKNOTES } from '../../utils/currency';
+import { consumeNextDailyToken, syncDailyTokenFloor, formatTokenNumber } from '../../utils/dailyToken';
 import {
   Banknote,
   Smartphone,
@@ -20,6 +24,7 @@ import {
   Phone,
   User,
   ShieldAlert,
+  WifiOff,
 } from 'lucide-react';
 
 const PAKISTANI_BANKS = [
@@ -47,6 +52,14 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
     discountAmount,
     grandTotal,
     clearCart,
+    restaurantOrderType,
+    setRestaurantOrderType,
+    restaurantTableNumber,
+    setRestaurantTableNumber,
+    restaurantOrderNote,
+    setRestaurantOrderNote,
+    activeDailyToken,
+    getCartTokenPreview,
   } = useCart();
 
   // Payment Method: 'CASH' | 'CARD_DIGITAL' | 'KHATA' | 'SPLIT'
@@ -74,6 +87,41 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
   const [customerPhone, setCustomerPhone] = useState('');
   const [notes, setNotes] = useState('');
 
+  // RESTAURANT / CAFE Order Type Details
+  const [orderType, setOrderType] = useState('DINE_IN'); // 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY'
+  const [tableNumber, setTableNumber] = useState('');
+  const [tokenNumber, setTokenNumber] = useState('');
+  const [orderNote, setOrderNote] = useState('');
+
+  // PHARMACY & Medical Store Prescription Details
+  const [patientName, setPatientName] = useState('');
+  const [doctorName, setDoctorName] = useState('');
+
+  // WHOLESALE & FMCG Distribution Details
+  const [biltyNumber, setBiltyNumber] = useState('');
+  const [transportName, setTransportName] = useState('');
+  const [routeArea, setRouteArea] = useState('');
+  const [shopName, setShopName] = useState('');
+
+  const { user, businessType: authBusinessType } = useAuth();
+  const { isOnline } = useOfflineSync();
+  const tenantId = user?.tenantId || user?._id || localStorage.getItem('naveedpos_tenant_id') || 'default_store';
+  const activeBusinessType = (
+    user?.businessType ||
+    user?.tenant?.businessType ||
+    authBusinessType ||
+    localStorage.getItem('naveedpos_business_type') ||
+    'GENERAL_STORE'
+  ).toUpperCase();
+
+  // Strict business-type gating: pharmacy fields only for PHARMACY, wholesale only for WHOLESALE, restaurant only for RESTAURANT_CAFE
+  const isPharmacy = activeBusinessType === 'PHARMACY';
+  const isWholesale = activeBusinessType === 'WHOLESALE';
+  const isRestaurant =
+    activeBusinessType === 'RESTAURANT_CAFE' ||
+    activeBusinessType === 'RESTAURANT' ||
+    activeBusinessType === 'CAFE';
+
   // Processing & Errors
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -92,17 +140,44 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
   });
   const [quickAddLoading, setQuickAddLoading] = useState(false);
 
-  // Fetch Khata customers
+  // Fetch Khata customers (with offline cache fallback)
   const loadKhataCustomers = async (search = '') => {
     try {
       setLoadingCustomers(true);
-      const res = await khataService.getCustomers({ search, limit: 60 });
-      if (res.data?.success) {
-        setCustomers(Array.isArray(res.data.customers) ? res.data.customers : []);
+      if (isOnline) {
+        const res = await khataService.getCustomers({ search, limit: 60 });
+        if (res.data?.success) {
+          const fetched = Array.isArray(res.data.customers) ? res.data.customers : [];
+          setCustomers(fetched);
+          if (fetched.length > 0) {
+            await cacheCustomers(tenantId, fetched);
+          }
+          return;
+        }
       }
+      // Offline fallback from local IndexedDB
+      const cached = await getCachedCustomers(tenantId);
+      const filtered = (cached || []).filter(
+        (c) =>
+          !search ||
+          (c.name || '').toLowerCase().includes(search.toLowerCase()) ||
+          (c.phone || '').includes(search)
+      );
+      setCustomers(filtered);
     } catch (err) {
-      console.error('Failed to load Khata customers:', err);
-      setCustomers([]);
+      console.warn('Network issue loading Khata customers, checking cache:', err);
+      try {
+        const cached = await getCachedCustomers(tenantId);
+        const filtered = (cached || []).filter(
+          (c) =>
+            !search ||
+            (c.name || '').toLowerCase().includes(search.toLowerCase()) ||
+            (c.phone || '').includes(search)
+        );
+        setCustomers(filtered);
+      } catch (cacheErr) {
+        setCustomers([]);
+      }
     } finally {
       setLoadingCustomers(false);
     }
@@ -121,7 +196,17 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
       setBankTxRef('');
       setCustomerName('Walk-in Customer');
       setCustomerPhone('');
-      setNotes('');
+      setBiltyNumber('');
+      setTransportName('');
+      setRouteArea('');
+      setShopName('');
+      setPatientName('');
+      setDoctorName('');
+      setOrderType(restaurantOrderType || 'DINE_IN');
+      setTableNumber(restaurantTableNumber || '');
+      setTokenNumber(isRestaurant ? getCartTokenPreview(tenantId) : '');
+      setOrderNote(restaurantOrderNote || '');
+      setNotes(restaurantOrderNote || '');
       setErrorMsg('');
       setSelectedKhataCustomer(null);
       setShowQuickAddCustomer(false);
@@ -193,6 +278,8 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
     setSelectedKhataCustomer(cust);
     setCustomerName(cust.name);
     setCustomerPhone(cust.phone);
+    if (cust.shopName) setShopName(cust.shopName);
+    if (cust.routeArea) setRouteArea(cust.routeArea);
     setErrorMsg('');
   };
 
@@ -239,14 +326,33 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
       }
 
       const orderPayload = {
-        items: cartItems.map((item) => ({
-          product: item.product,
+        items: (cartItems || []).map((item) => ({
+          product: item.originalProductId || item.product,
           title: item.title,
           sku: item.sku,
-          price: Number(item.price),
+          price: Number(item.unitPrice || item.price),
           costPrice: Number(item.costPrice || 0),
           quantity: Number(item.quantity),
           subtotal: Number(item.subtotal || item.price * item.quantity),
+          size: item.size || item.variant?.size || '',
+          color: item.color || item.variant?.color || '',
+          variant: item.variant || null,
+          pricingMode: item.pricingMode || 'unit',
+          unitType: item.unitType || 'piece',
+          servingOption: item.servingOption || '',
+          addons: Array.isArray(item.addons) ? item.addons : [],
+          kitchenNote: item.kitchenNote || '',
+          kitchenStation: item.kitchenStation || 'Main Kitchen',
+          soldUnitType: item.soldUnitType || 'Box',
+          unitMultiplier: Number(item.unitMultiplier || 1),
+          piecesPerCarton: Number(item.piecesPerCarton || item.cartonSize || 1),
+          pricingTier: item.pricingTier || 'WHOLESALE',
+          stripsPerBox: Number(item.stripsPerBox || 1),
+          tabletsPerStrip: Number(item.tabletsPerStrip || 1),
+          genericName: item.genericName || item.formulaName || '',
+          strength: item.strength || '',
+          batchNumber: item.batchNumber || '',
+          expiryDate: item.expiryDate || null,
         })),
         subtotal,
         taxRate: 0,
@@ -256,6 +362,18 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
         discountAmount,
         grandTotal,
         paymentMethod: effectiveMethod,
+        orderType: isRestaurant ? (orderType || 'DINE_IN').toUpperCase() : 'STANDARD',
+        tableNumber: isRestaurant ? tableNumber.trim() : '',
+        tokenNumber: isRestaurant ? (activeDailyToken || (tokenNumber !== getCartTokenPreview(tenantId) ? tokenNumber.trim() : '')) : '',
+        patientName: isPharmacy ? patientName.trim() : '',
+        doctorName: isPharmacy ? doctorName.trim() : '',
+        biltyNumber: isWholesale ? biltyNumber.trim() : '',
+        transportName: isWholesale ? transportName.trim() : '',
+        routeArea: isWholesale ? (routeArea || selectedKhataCustomer?.routeArea || '').trim() : '',
+        shopName: isWholesale ? (shopName || selectedKhataCustomer?.shopName || '').trim() : '',
+        partyName: isWholesale ? (shopName || customerName || selectedKhataCustomer?.name || '').trim() : '',
+        pricingTier: isWholesale ? (cartItems[0]?.pricingTier || 'WHOLESALE') : 'STANDARD',
+        orderNote: (orderNote || notes || '').trim(),
         paymentDetails: {
           cashTendered:
             paymentMethod === 'CASH'
@@ -288,13 +406,110 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
         notes,
       };
 
-      const res = await orderService.createOrder(orderPayload);
-      if (res.data?.success) {
+      const clientTxnId = `off_ord_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+      const enrichedPayload = {
+        ...orderPayload,
+        clientTxnId,
+        tenantId,
+        businessType: activeBusinessType,
+      };
+
+      const completeLocallyAsOffline = async () => {
+        const offlineToken = isRestaurant
+          ? activeDailyToken ||
+            (tokenNumber.trim() && tokenNumber.trim() !== getCartTokenPreview(tenantId)
+              ? formatTokenNumber(tokenNumber.trim())
+              : consumeNextDailyToken(tenantId))
+          : '';
+        const finalOfflinePayload = {
+          ...enrichedPayload,
+          tokenNumber: offlineToken || enrichedPayload.tokenNumber,
+        };
+        await queueOfflineOrder(tenantId, finalOfflinePayload);
         clearCart();
         onClose();
-        if (onOrderCompleted) {
-          onOrderCompleted(res.data.order);
+        const offlineOrder = {
+          ...finalOfflinePayload,
+          _id: clientTxnId,
+          orderNumber: `NPOS-OFF-${Date.now().toString().slice(-6)}`,
+          isOffline: true,
+          isOfflineSync: true,
+          status: 'COMPLETED',
+          createdAt: new Date().toISOString(),
+        };
+        window.dispatchEvent(new CustomEvent('sale-completed', { detail: offlineOrder }));
+        window.dispatchEvent(new CustomEvent('order-completed', { detail: offlineOrder }));
+        window.dispatchEvent(new CustomEvent('dashboard-refresh', { detail: offlineOrder }));
+        window.dispatchEvent(new CustomEvent('offline-queue-changed', { detail: { tenantId } }));
+        if (offlineOrder.paymentMethod === 'KHATA') {
+          window.dispatchEvent(new CustomEvent('khata-updated', { detail: offlineOrder }));
         }
+        try {
+          localStorage.setItem(
+            'naveedpos_last_order',
+            JSON.stringify({ order: offlineOrder, timestamp: Date.now() })
+          );
+        } catch (_) {}
+        if (onOrderCompleted) {
+          onOrderCompleted(offlineOrder);
+        }
+      };
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        await completeLocallyAsOffline();
+        return;
+      }
+
+      try {
+        const res = await orderService.createOrder(enrichedPayload);
+        if (res.data?.success) {
+          clearCart();
+          onClose();
+          const finishedOrder = res.data.order || {
+            ...enrichedPayload,
+            _id: `ord_${Date.now()}`,
+            orderNumber: `NPOS-${Date.now().toString().slice(-6)}`,
+            createdAt: new Date().toISOString(),
+          };
+          if (finishedOrder.tokenNumber) {
+            syncDailyTokenFloor(tenantId, finishedOrder.tokenNumber);
+          }
+
+          // Instant cross-component & cross-tab dispatch
+          window.dispatchEvent(new CustomEvent('sale-completed', { detail: finishedOrder }));
+          window.dispatchEvent(new CustomEvent('order-completed', { detail: finishedOrder }));
+          window.dispatchEvent(new CustomEvent('dashboard-refresh', { detail: finishedOrder }));
+          if (finishedOrder.paymentMethod === 'KHATA') {
+            window.dispatchEvent(new CustomEvent('khata-updated', { detail: finishedOrder }));
+          }
+          try {
+            localStorage.setItem(
+              'naveedpos_last_order',
+              JSON.stringify({ order: finishedOrder, timestamp: Date.now() })
+            );
+          } catch (_) {}
+
+          if (onOrderCompleted) {
+            onOrderCompleted(finishedOrder);
+          }
+        }
+      } catch (err) {
+        console.warn('Network issue or order submission error:', err);
+        const isNetworkErr =
+          !navigator.onLine ||
+          !err.response ||
+          err.code === 'ERR_NETWORK' ||
+          err.code === 'ECONNABORTED' ||
+          err.message?.includes('Network');
+
+        if (isNetworkErr) {
+          await completeLocallyAsOffline();
+          return;
+        }
+
+        setErrorMsg(
+          err.response?.data?.message || 'Transaction failed. Please check stock or connection.'
+        );
       }
     } catch (err) {
       console.error('Order checkout error:', err);
@@ -315,13 +530,21 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="POS Billing & Checkout" maxWidth="max-w-xl">
-      <div className="space-y-4">
+      <div className="space-y-4 overflow-x-hidden w-full">
         {/* Total Banner */}
         <div className="bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 text-white rounded-2xl p-4 flex items-center justify-between border border-slate-800 shadow-md">
           <div>
-            <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold block">
-              Total Amount Payable (کل رقم)
-            </span>
+            <div className="flex items-center space-x-2">
+              <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold block">
+                Total Amount Payable (کل رقم)
+              </span>
+              {!isOnline && (
+                <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500/20 text-amber-300 border border-amber-500/40 animate-pulse">
+                  <WifiOff className="w-2.5 h-2.5" />
+                  <span>Offline Saved</span>
+                </span>
+              )}
+            </div>
             <div className="text-3xl font-black text-emerald-400 tracking-tight">
               {formatCurrency(grandTotal)}
             </div>
@@ -344,6 +567,207 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
           <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/50 rounded-xl flex items-center text-xs text-red-700 dark:text-red-300 font-medium animate-fadeIn">
             <AlertCircle className="w-4 h-4 mr-2 flex-shrink-0 text-red-600" />
             <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {/* Pharmacy & Prescription Details (Patient / Doctor Name) */}
+        {isPharmacy && (
+          <div className="p-3 bg-teal-50/60 dark:bg-teal-950/20 rounded-2xl border border-teal-200 dark:border-teal-800/60 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-teal-800 dark:text-teal-300 uppercase tracking-wider flex items-center space-x-1.5">
+                <span>💊</span>
+                <span>Patient &amp; Prescribing Doctor (مریض اور ڈاکٹر کی تفصیلات)</span>
+              </span>
+              <span className="text-[10px] text-teal-600 dark:text-teal-400 font-bold">Optional / اختیاری</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-700 dark:text-slate-300 mb-0.5">
+                  Patient Name (مریض کا نام)
+                </label>
+                <input
+                  type="text"
+                  value={patientName}
+                  onChange={(e) => setPatientName(e.target.value)}
+                  placeholder="e.g. Tariq Mehmood"
+                  className="w-full px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[36px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl outline-none text-slate-900 dark:text-white placeholder-slate-400"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-700 dark:text-slate-300 mb-0.5">
+                  Doctor / Consultant (ڈاکٹر کا نام)
+                </label>
+                <input
+                  type="text"
+                  value={doctorName}
+                  onChange={(e) => setDoctorName(e.target.value)}
+                  placeholder="e.g. Dr. Asif Ali (FCPS)"
+                  className="w-full px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[36px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl outline-none text-slate-900 dark:text-white placeholder-slate-400"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Wholesale B2B Party & Gate Pass / Bilty Details */}
+        {isWholesale && (
+          <div className="p-3 bg-amber-50/70 dark:bg-amber-950/25 rounded-2xl border border-amber-200 dark:border-amber-800/80 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-amber-900 dark:text-amber-200 uppercase tracking-wider flex items-center space-x-1">
+                <span>📦</span>
+                <span>Wholesale &amp; B2B Transport Details (بلٹی و ڈلیوری)</span>
+              </span>
+              <span className="text-[10px] text-amber-700 dark:text-amber-300 font-bold">B2B Order Info</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-700 dark:text-slate-300 mb-0.5">
+                  Party / Shop Name (پارٹی یا دکان کا نام)
+                </label>
+                <input
+                  type="text"
+                  value={shopName}
+                  onChange={(e) => setShopName(e.target.value)}
+                  placeholder="e.g. Subhan Super Store"
+                  className="w-full px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[36px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl outline-none text-slate-900 dark:text-white placeholder-slate-400 font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-700 dark:text-slate-300 mb-0.5">
+                  Route / Area (ڈلیوری روٹ یا علاقہ)
+                </label>
+                <input
+                  type="text"
+                  value={routeArea}
+                  onChange={(e) => setRouteArea(e.target.value)}
+                  placeholder="e.g. Anarkali Route #3 / GT Road"
+                  className="w-full px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[36px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl outline-none text-slate-900 dark:text-white placeholder-slate-400"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-700 dark:text-slate-300 mb-0.5">
+                  Bilty Number / Gate Pass (بلٹی نمبر)
+                </label>
+                <input
+                  type="text"
+                  value={biltyNumber}
+                  onChange={(e) => setBiltyNumber(e.target.value)}
+                  placeholder="e.g. BLT-9812-LHR"
+                  className="w-full px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[36px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl outline-none text-slate-900 dark:text-white placeholder-slate-400 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-700 dark:text-slate-300 mb-0.5">
+                  Goods Transport Name (ٹرانسپورٹ کمپنی)
+                </label>
+                <input
+                  type="text"
+                  value={transportName}
+                  onChange={(e) => setTransportName(e.target.value)}
+                  placeholder="e.g. Al-Makkah Goods Transport"
+                  className="w-full px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[36px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl outline-none text-slate-900 dark:text-white placeholder-slate-400"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Order Type & Table/Token (Restaurant & Dine-In / Takeaway Support) */}
+        {isRestaurant && (
+          <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200 dark:border-slate-700/80 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                Order Type (آرڈر کی نوعیت)
+              </span>
+              <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">
+                {orderType === 'DINE_IN' ? '🍽️ Dine-In' : orderType === 'TAKEAWAY' ? '🥡 Takeaway' : '🛵 Delivery'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { id: 'DINE_IN', label: 'Dine-In', icon: '🍽️', desc: 'Table Service' },
+                { id: 'TAKEAWAY', label: 'Takeaway', icon: '🥡', desc: 'Parcel / Token' },
+                { id: 'DELIVERY', label: 'Delivery', icon: '🛵', desc: 'Rider Dispatch' },
+              ].map((type) => {
+                const isSelected = orderType === type.id;
+                return (
+                  <button
+                    key={type.id}
+                    type="button"
+                    onClick={() => {
+                      setOrderType(type.id);
+                      setRestaurantOrderType(type.id);
+                    }}
+                    className={`p-2 rounded-xl border text-center transition flex flex-col items-center justify-center min-h-[44px] ${
+                      isSelected
+                        ? 'border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-black shadow-xs ring-1 ring-emerald-500'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <span className="text-base">{type.icon}</span>
+                    <span className="text-xs font-bold mt-0.5">{type.label}</span>
+                    <span className="text-[9px] opacity-75">{type.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+              {orderType === 'DINE_IN' && (
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-400 mb-0.5">
+                    Table Number (ٹیبل نمبر)
+                  </label>
+                  <input
+                    type="text"
+                    value={tableNumber}
+                    onChange={(e) => {
+                      setTableNumber(e.target.value);
+                      setRestaurantTableNumber(e.target.value);
+                    }}
+                    placeholder="e.g. Table 4 or Hall 2"
+                    className="w-full px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[36px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl outline-none text-slate-900 dark:text-white font-bold"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-400 mb-0.5">
+                  Daily Token # (آٹو ٹوکن)
+                </label>
+                <input
+                  type="text"
+                  value={tokenNumber}
+                  onChange={(e) => setTokenNumber(e.target.value)}
+                  placeholder="Auto #01"
+                  className="w-full px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[36px] font-mono font-black bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 rounded-xl outline-none text-orange-700 dark:text-orange-300"
+                />
+              </div>
+
+              <div className={orderType === 'DINE_IN' ? '' : 'sm:col-span-2'}>
+                <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-400 mb-0.5">
+                  Kitchen Prep Note (باورچی کے لیے نوٹ)
+                </label>
+                <input
+                  type="text"
+                  value={orderNote}
+                  onChange={(e) => {
+                    setOrderNote(e.target.value);
+                    setRestaurantOrderNote(e.target.value);
+                    setNotes(e.target.value);
+                  }}
+                  placeholder="e.g. Extra spicy, less oil, no mayo"
+                  className="w-full px-2.5 py-1.5 text-base sm:text-xs min-h-[44px] sm:min-h-[36px] bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl outline-none text-slate-900 dark:text-white"
+                />
+              </div>
+            </div>
           </div>
         )}
 
@@ -425,7 +849,7 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
                 onChange={(e) => setCashTendered(e.target.value)}
                 autoFocus
                 placeholder="0"
-                className="w-full px-3 py-2.5 text-lg font-black bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-white"
+                className="w-full px-3 py-2.5 text-xl sm:text-lg font-black bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-white font-mono"
               />
             </div>
 
@@ -539,7 +963,7 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
                     value={cardTxRef}
                     onChange={(e) => setCardTxRef(e.target.value)}
                     placeholder="e.g. AUTH-849182"
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono outline-none text-slate-900 dark:text-white"
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-base sm:text-xs font-mono outline-none text-slate-900 dark:text-white"
                   />
                 </div>
               </div>
@@ -575,7 +999,7 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
                       value={walletTxRef}
                       onChange={(e) => setWalletTxRef(e.target.value)}
                       placeholder="e.g. TID 0498172948"
-                      className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono outline-none text-slate-900 dark:text-white"
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-base sm:text-xs font-mono outline-none text-slate-900 dark:text-white"
                     />
                   </div>
 
@@ -588,7 +1012,7 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
                       value={walletSenderPhone}
                       onChange={(e) => setWalletSenderPhone(e.target.value)}
                       placeholder="0300-1234567"
-                      className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none text-slate-900 dark:text-white"
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-base sm:text-xs outline-none text-slate-900 dark:text-white font-mono"
                     />
                   </div>
                 </div>
@@ -625,7 +1049,7 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
                       value={bankTxRef}
                       onChange={(e) => setBankTxRef(e.target.value)}
                       placeholder="e.g. IBFT-9182374"
-                      className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono outline-none text-slate-900 dark:text-white"
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-base sm:text-xs font-mono outline-none text-slate-900 dark:text-white"
                     />
                   </div>
                 </div>
@@ -672,7 +1096,7 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
                     onChange={(e) =>
                       setNewCustomerForm({ ...newCustomerForm, name: e.target.value })
                     }
-                    className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none text-slate-900 dark:text-white"
+                    className="px-2.5 py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none text-slate-900 dark:text-white"
                     required
                   />
                   <input
@@ -682,7 +1106,7 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
                     onChange={(e) =>
                       setNewCustomerForm({ ...newCustomerForm, phone: e.target.value })
                     }
-                    className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none text-slate-900 dark:text-white"
+                    className="px-2.5 py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none text-slate-900 dark:text-white font-mono"
                     required
                   />
                 </div>
@@ -694,7 +1118,7 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
                     onChange={(e) =>
                       setNewCustomerForm({ ...newCustomerForm, creditLimit: e.target.value })
                     }
-                    className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none text-slate-900 dark:text-white"
+                    className="px-2.5 py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none text-slate-900 dark:text-white font-mono"
                   />
                   <input
                     type="text"
@@ -703,13 +1127,13 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
                     onChange={(e) =>
                       setNewCustomerForm({ ...newCustomerForm, address: e.target.value })
                     }
-                    className="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none text-slate-900 dark:text-white"
+                    className="px-2.5 py-1.5 text-base sm:text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none text-slate-900 dark:text-white"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={quickAddLoading}
-                  className="w-full py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition flex items-center justify-center space-x-1 shadow-xs"
+                  className="w-full min-h-[44px] py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition flex items-center justify-center space-x-1 shadow-xs active:scale-[0.98]"
                 >
                   {quickAddLoading ? (
                     <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -731,7 +1155,7 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
                     placeholder="Search Customer by Name or Mobile (نام یا موبائل تلاش کریں)..."
                     value={customerSearch}
                     onChange={(e) => setCustomerSearch(e.target.value)}
-                    className="w-full pl-9 pr-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-amber-500 text-slate-900 dark:text-white"
+                    className="w-full pl-9 pr-3 py-2 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-amber-500 text-slate-900 dark:text-white"
                   />
                 </div>
 
@@ -751,7 +1175,7 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
                       </button>
                     </div>
                   ) : (
-                    filteredCustomers.map((c) => {
+                    (filteredCustomers || []).map((c) => {
                       const isSelected = selectedKhataCustomer?._id === c._id;
                       return (
                         <div
@@ -859,7 +1283,7 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
                 placeholder="Walk-in Customer"
-                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none text-slate-900 dark:text-white"
+                className="w-full px-2.5 py-2 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none text-slate-900 dark:text-white"
               />
             </div>
             <div>
@@ -871,7 +1295,7 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
                 value={customerPhone}
                 onChange={(e) => setCustomerPhone(e.target.value)}
                 placeholder="0300-1234567"
-                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none text-slate-900 dark:text-white"
+                className="w-full px-2.5 py-2 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none text-slate-900 dark:text-white font-mono"
               />
             </div>
           </div>
@@ -884,24 +1308,24 @@ const PaymentModal = ({ isOpen, onClose, onOrderCompleted }) => {
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Order / Bill Note (Optional)..."
-            className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none text-slate-900 dark:text-white"
+            className="w-full px-3 py-2 text-base sm:text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none text-slate-900 dark:text-white"
           />
         </div>
 
         {/* Action Buttons */}
-        <div className="pt-2 flex items-center space-x-3">
+        <div className="pt-2 flex flex-col-reverse sm:flex-row items-center gap-2 sm:gap-3 w-full">
           <button
             type="button"
-            onClick={onClose}
-            className="w-1/3 py-2.5 px-4 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold rounded-xl text-xs hover:bg-slate-200 dark:hover:bg-slate-700 transition"
+            onClick={() => onClose && onClose()}
+            className="w-full sm:w-1/3 min-h-[46px] py-2.5 px-4 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-semibold rounded-xl text-xs active:scale-[0.97] transition flex items-center justify-center"
           >
             Cancel
           </button>
           <button
             type="button"
             disabled={isProcessing || (paymentMethod === 'KHATA' && isKhataLimitExceeded)}
-            onClick={handleProcessOrder}
-            className={`w-2/3 py-3 px-4 disabled:opacity-50 text-white font-extrabold rounded-xl text-sm shadow-md flex items-center justify-center space-x-2 transition ${
+            onClick={() => handleProcessOrder()}
+            className={`w-full sm:w-2/3 min-h-[46px] py-3 px-4 disabled:opacity-50 text-white font-extrabold rounded-xl text-sm shadow-md flex items-center justify-center space-x-2 active:scale-[0.97] transition ${
               paymentMethod === 'KHATA'
                 ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-500/20'
                 : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-500/20'

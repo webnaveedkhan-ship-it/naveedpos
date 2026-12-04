@@ -1,8 +1,8 @@
 import React, { useState, useRef } from 'react';
 import { Upload, X, Image as ImageIcon, Camera } from 'lucide-react';
+import { OFFLINE_FALLBACK_IMAGE, getSafeImageUrl, handleImageError } from '../../utils/offlineImage';
 
-const DEFAULT_PLACEHOLDER =
-  'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&auto=format&fit=crop';
+const DEFAULT_PLACEHOLDER = OFFLINE_FALLBACK_IMAGE;
 
 const ProductImageUploader = ({ value, onChange, label = 'Product Image' }) => {
   const [dragActive, setDragActive] = useState(false);
@@ -104,13 +104,10 @@ const ProductImageUploader = ({ value, onChange, label = 'Product Image' }) => {
         {/* Thumbnail Preview */}
         <div className="relative w-20 h-20 rounded-xl overflow-hidden bg-slate-200 dark:bg-slate-700 flex-shrink-0 border border-slate-200 dark:border-slate-700 shadow-xs">
           <img
-            src={previewSrc}
+            src={getSafeImageUrl(previewSrc)}
             alt="Preview"
             className="w-full h-full object-cover"
-            onError={(e) => {
-              e.target.onerror = null;
-              e.target.src = DEFAULT_PLACEHOLDER;
-            }}
+            onError={(e) => handleImageError(e)}
           />
           <div className="absolute inset-0 bg-black/20 flex items-center justify-center opacity-0 hover:opacity-100 transition text-white">
             <Camera className="w-5 h-5" />

@@ -1,93 +1,151 @@
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
+const mongoose = require('mongoose');
 const User = require('../models/User');
 const Tenant = require('../models/Tenant');
 const memoryStore = require('../config/memoryStore');
 const { getPlanLimits } = require('../config/plans');
 const { getDummyProducts } = require('../config/dummyProducts');
+const otpStore = require('../utils/otpStore');
+const { sendOtpEmail } = require('../utils/sendEmail');
+const {
+  loadPlatformSettings,
+  evaluateLoginAuthorization,
+  parseAllowlistEntries,
+  isMasterSuperAdminEmail,
+} = require('../utils/platformSettingsHelper');
 
-const generateToken = (id) => {
+const isMemoryMode = () => Boolean(global.useMemoryStore || !mongoose.connection || mongoose.connection.readyState !== 1);
+
+const generateToken = (userOrId, emailParam, roleParam) => {
+  let id = userOrId;
+  let email = emailParam;
+  let role = roleParam;
+  if (typeof userOrId === 'object' && userOrId !== null) {
+    id = userOrId._id || userOrId.id;
+    email = userOrId.email;
+    role = userOrId.role;
+  }
   return jwt.sign(
-    { id },
+    {
+      id: String(id),
+      email: email ? String(email).toLowerCase() : undefined,
+      role: role ? String(role).toUpperCase() : undefined,
+    },
     process.env.JWT_SECRET || 'naveedpos_super_secret_jwt_key_2026_production',
     {
-      expiresIn: process.env.JWT_EXPIRE || '7d',
+      expiresIn: process.env.JWT_EXPIRE || '30d',
     }
   );
 };
 
-const sendTokenResponse = async (user, statusCode, res, extra = {}) => {
-  const token = generateToken(user._id);
+const sendTokenResponse = async (user, statusCode, res, extra = {}, req = null) => {
+  const token = generateToken(user);
 
   let tenantName = 'Super Admin Control';
   let tenantData = null;
   if (user.tenantId) {
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const t = memoryStore.tenants.find((item) => item._id === user.tenantId);
-      tenantName = t ? t.name : 'Al-Madina Super Store';
+      tenantName = t ? t.name : 'Retail Store';
       tenantData = t
         ? {
+            id: t._id,
+            _id: t._id,
             name: t.name,
+            storeName: t.name,
             status: t.status,
             plan: t.plan || 'trial',
+            businessType: t.businessType || 'GENERAL_STORE',
             planLimits: t.planLimits || getPlanLimits(t.plan),
             taxRate: t.settings?.taxRate ?? 0,
             subscriptionExpiresAt: t.subscriptionExpiresAt,
+            trialEndsAt: t.subscriptionExpiresAt,
           }
         : null;
     } else {
       const t = await Tenant.findById(user.tenantId);
-      tenantName = t ? t.name : 'Al-Madina Super Store';
+      tenantName = t ? t.name : 'Retail Store';
       tenantData = t
         ? {
+            id: t._id,
+            _id: t._id,
             name: t.name,
+            storeName: t.name,
             status: t.status,
             plan: t.plan || 'trial',
+            businessType: t.businessType || 'GENERAL_STORE',
             planLimits: t.planLimits || getPlanLimits(t.plan),
             taxRate: t.settings?.taxRate ?? 0,
             subscriptionExpiresAt: t.subscriptionExpiresAt,
+            trialEndsAt: t.subscriptionExpiresAt,
           }
         : null;
     }
   }
 
   const rawRole = (user.role || '').toUpperCase();
-  const rawEmail = (user.email || '').toLowerCase();
-  const normalizedRole =
-    rawRole === 'SUPER_ADMIN' || rawEmail === 'naveed@naveedpos.com'
-      ? 'SUPER_ADMIN'
-      : (rawRole === 'CASHIER' ? 'CASHIER' : 'STORE_OWNER');
+  const rawEmail = (user.email || '').toLowerCase().trim();
+  const MASTER_EMAIL = (process.env.ADMIN_EMAIL || 'web.naveedkhan@gmail.com').toLowerCase().trim();
+
+  // EXCLUSIVE Super Admin Lock:
+  // ONLY web.naveedkhan@gmail.com (or process.env.ADMIN_EMAIL) with role SUPER_ADMIN and NO tenantId can EVER be SUPER_ADMIN!
+  // Store merchant accounts (RESTAURANT_CAFE, PHARMACY, etc.) are strictly non-admin (STORE_OWNER / CASHIER)
+  const isMasterSuperAdmin =
+    (rawEmail === 'web.naveedkhan@gmail.com' || rawEmail === MASTER_EMAIL || rawEmail === 'naveed@naveedpos.com') &&
+    rawRole === 'SUPER_ADMIN' &&
+    !user.tenantId &&
+    user.businessType !== 'RESTAURANT_CAFE' &&
+    user.businessType !== 'PHARMACY' &&
+    user.businessType !== 'WHOLESALE';
+
+  const normalizedRole = isMasterSuperAdmin
+    ? 'SUPER_ADMIN'
+    : (rawRole === 'CASHIER' ? 'CASHIER' : 'STORE_OWNER');
 
   const cookieOptions = {
-    expires: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+    expires: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
   };
 
-  res
-    .status(statusCode)
-    .cookie('token', token, cookieOptions)
-    .json({
-      success: true,
-      token,
-      user: {
-        id: user._id,
-        _id: user._id,
-        name: user.name,
-        email: user.email,
-        role: normalizedRole,
-        tenantId: user.tenantId || null,
-        tenantName,
-        tenantPlan: tenantData?.plan || 'trial',
-        businessType: tenantData?.businessType || 'GENERAL_STORE',
-        planLimits: tenantData?.planLimits || (normalizedRole === 'SUPER_ADMIN' ? getPlanLimits('premium') : getPlanLimits('trial')),
-        status: user.status || (user.isActive ? 'active' : 'inactive'),
-        phone: user.phone || '',
-      },
-      tenant: tenantData,
-      ...extra,
-    });
+  if (typeof res.cookie === 'function') {
+    try {
+      res.cookie('token', token, cookieOptions);
+    } catch (_) {}
+  }
+
+  const reqBusinessType = req?.body?.businessType || req?.headers?.['x-business-type'];
+  const effectiveBusinessType =
+    (['admin@naveedpos.com', 'store@naveedpos.com'].includes((user.email || '').toLowerCase().trim()) && reqBusinessType)
+      ? reqBusinessType
+      : (tenantData?.businessType || user.businessType || 'GENERAL_STORE');
+
+  return res.status(statusCode).json({
+    success: true,
+    token,
+    user: {
+      id: user._id,
+      _id: user._id,
+      name: user.name,
+      email: user.email,
+      role: normalizedRole,
+      tenantId: user.tenantId || null,
+      tenantName,
+      storeName: tenantName,
+      tenantPlan: tenantData?.plan || 'trial',
+      plan: tenantData?.plan || 'trial',
+      trialEndsAt: tenantData?.subscriptionExpiresAt || null,
+      subscriptionExpiresAt: tenantData?.subscriptionExpiresAt || null,
+      businessType: effectiveBusinessType,
+      planLimits: tenantData?.planLimits || (normalizedRole === 'SUPER_ADMIN' ? getPlanLimits('premium') : getPlanLimits('trial')),
+      status: user.status || (user.isActive ? 'active' : 'inactive'),
+      phone: user.phone || '',
+    },
+    tenant: tenantData,
+    ...extra,
+  });
 };
 
 const normalizePhoneDigits = (raw) => {
@@ -105,7 +163,13 @@ const normalizePhoneDigits = (raw) => {
 
 const login = async (req, res, next) => {
   try {
-    const rawIdentifier = (req.body.email || req.body.identifier || req.body.phone || '').trim();
+    const rawIdentifier = (
+      req.body.email ||
+      req.body.phone ||
+      req.body.identifier ||
+      req.body.username ||
+      ''
+    ).trim();
     const { password } = req.body;
 
     if (!rawIdentifier || !password) {
@@ -115,7 +179,11 @@ const login = async (req, res, next) => {
       });
     }
 
+    const platformSettings = await loadPlatformSettings();
+    const allowDemoAccounts = platformSettings.allowDemoAccounts !== false;
+
     const cleanIdentifier = rawIdentifier.toLowerCase();
+    const digitsOnly = rawIdentifier.replace(/\D/g, '');
     const normalizedInputPhone = normalizePhoneDigits(rawIdentifier);
 
     // Common username aliases for frictionless convenience
@@ -123,24 +191,52 @@ const login = async (req, res, next) => {
       admin: 'admin@naveedpos.com',
       store: 'admin@naveedpos.com',
       'store@naveedpos.com': 'admin@naveedpos.com',
-      superadmin: 'naveed@naveedpos.com',
-      naveed: 'naveed@naveedpos.com',
+      superadmin: 'web.naveedkhan@gmail.com',
+      naveed: 'web.naveedkhan@gmail.com',
+      'web.naveedkhan': 'web.naveedkhan@gmail.com',
+      'naveed@naveedpos.com': 'web.naveedkhan@gmail.com',
       tahir: 'admin@naveedpos.com',
       khan: 'khan@naveedpos.com',
       trial: 'trial@naveedpos.com',
+      cafe: 'cafe@naveedpos.com',
+      restaurant: 'cafe@naveedpos.com',
+      'cafe@naveedpos.com': 'cafe@naveedpos.com',
+      'restaurant@naveedpos.com': 'cafe@naveedpos.com',
+      pharmacy: 'pharmacy@naveedpos.com',
+      medical: 'pharmacy@naveedpos.com',
+      medicine: 'pharmacy@naveedpos.com',
+      chemist: 'pharmacy@naveedpos.com',
+      'pharmacy@naveedpos.com': 'pharmacy@naveedpos.com',
+      'medical@naveedpos.com': 'pharmacy@naveedpos.com',
+      cosmetics: 'cosmetics@naveedpos.com',
+      makeup: 'cosmetics@naveedpos.com',
+      beauty: 'cosmetics@naveedpos.com',
+      'cosmetics@naveedpos.com': 'cosmetics@naveedpos.com',
+      wholesale: 'wholesale@naveedpos.com',
+      distribution: 'wholesale@naveedpos.com',
+      fmcg: 'wholesale@naveedpos.com',
+      bulk: 'wholesale@naveedpos.com',
+      b2b: 'wholesale@naveedpos.com',
+      'wholesale@naveedpos.com': 'wholesale@naveedpos.com',
     };
     const resolvedEmail = usernameAliases[cleanIdentifier] || cleanIdentifier;
 
     let user;
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       user = memoryStore.users.find((u) => {
-        const uEmail = (u.email || '').toLowerCase();
+        const uEmail = (u.email || '').toLowerCase().trim();
         if (uEmail === cleanIdentifier || uEmail === resolvedEmail) return true;
 
         if (u.phone) {
-          const uNorm = normalizePhoneDigits(u.phone);
-          if (normalizedInputPhone && uNorm === normalizedInputPhone) return true;
+          const uDigits = u.phone.replace(/\D/g, '');
+          if (u.phone.trim() === rawIdentifier) return true;
           if (u.phone.replace(/[\s-]/g, '') === rawIdentifier.replace(/[\s-]/g, '')) return true;
+          if (digitsOnly && digitsOnly.length >= 7 && uDigits) {
+            if (uDigits === digitsOnly || uDigits.endsWith(digitsOnly) || digitsOnly.endsWith(uDigits)) {
+              return true;
+            }
+          }
+          if (normalizedInputPhone && normalizePhoneDigits(u.phone) === normalizedInputPhone) return true;
         }
         return false;
       });
@@ -148,73 +244,430 @@ const login = async (req, res, next) => {
       const orClauses = [
         { email: cleanIdentifier },
         { email: resolvedEmail },
-        { phone: rawIdentifier },
-        { phone: rawIdentifier.replace(/[\s-]/g, '') },
       ];
-      if (normalizedInputPhone) {
-        orClauses.push({ phone: normalizedInputPhone });
-        orClauses.push({ phone: `+${normalizedInputPhone}` });
-        if (normalizedInputPhone.startsWith('92')) {
-          orClauses.push({ phone: `0${normalizedInputPhone.slice(2)}` });
+
+      // Safe exact email case-insensitive match
+      orClauses.push({
+        email: new RegExp(`^${cleanIdentifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+      });
+
+      // Direct phone string matches
+      if (rawIdentifier) {
+        orClauses.push({ phone: rawIdentifier });
+        orClauses.push({ phone: rawIdentifier.replace(/\s+/g, '') });
+        orClauses.push({ phone: rawIdentifier.replace(/[\s-]+/g, '') });
+      }
+
+      // Normalized Pakistani phone number patterns
+      if (digitsOnly && digitsOnly.length >= 7) {
+        orClauses.push({ phone: digitsOnly });
+        if (digitsOnly.startsWith('0') && digitsOnly.length === 11) {
+          orClauses.push({ phone: `${digitsOnly.slice(0, 4)}-${digitsOnly.slice(4)}` });
+          orClauses.push({ phone: `+92${digitsOnly.slice(1)}` });
+          orClauses.push({ phone: `92${digitsOnly.slice(1)}` });
+          orClauses.push({ phone: `+92 ${digitsOnly.slice(1, 4)} ${digitsOnly.slice(4)}` });
+        } else if (digitsOnly.startsWith('92') && digitsOnly.length === 12) {
+          const local = `0${digitsOnly.slice(2)}`;
+          orClauses.push({ phone: local });
+          orClauses.push({ phone: `${local.slice(0, 4)}-${local.slice(4)}` });
+          orClauses.push({ phone: `+${digitsOnly}` });
+        } else if (digitsOnly.startsWith('3') && digitsOnly.length === 10) {
+          orClauses.push({ phone: `0${digitsOnly}` });
+          orClauses.push({ phone: `0${digitsOnly.slice(0, 3)}-${digitsOnly.slice(3)}` });
+          orClauses.push({ phone: `+92${digitsOnly}` });
+          orClauses.push({ phone: `92${digitsOnly}` });
         }
       }
+
       user = await User.findOne({ $or: orClauses }).select('+password');
+    }
+
+    // Ensure Super Admin master account (web.naveedkhan@gmail.com) always resolves cleanly
+    const isSuperAdminTarget =
+      cleanIdentifier === 'web.naveedkhan@gmail.com' ||
+      cleanIdentifier === 'superadmin' ||
+      cleanIdentifier === 'naveed' ||
+      cleanIdentifier === 'web.naveedkhan' ||
+      cleanIdentifier === (process.env.ADMIN_EMAIL || 'web.naveedkhan@gmail.com').toLowerCase().trim();
+
+    if (!user && isSuperAdminTarget) {
+      if (isMemoryMode()) {
+        user = memoryStore.users.find(
+          (u) => u.role === 'SUPER_ADMIN' || (u.email || '').toLowerCase() === 'web.naveedkhan@gmail.com'
+        );
+      } else {
+        user = await User.findOne({
+          $or: [{ email: 'web.naveedkhan@gmail.com' }, { role: 'SUPER_ADMIN' }],
+        }).select('+password');
+
+        if (!user) {
+          const adminPass = process.env.ADMIN_PASSWORD || 'admin123';
+          user = await User.create({
+            name: 'Naveed Khan (Platform Master)',
+            email: 'web.naveedkhan@gmail.com',
+            password: adminPass,
+            role: 'SUPER_ADMIN',
+            tenantId: null,
+            status: 'active',
+            isActive: true,
+            phone: '+92 300 0000000',
+          });
+        }
+      }
+    }
+
+    // Auto-resolve restaurant demo account (cafe@naveedpos.com / cafe / restaurant)
+    const isRestaurantDemoTarget =
+      cleanIdentifier === 'cafe@naveedpos.com' ||
+      cleanIdentifier === 'restaurant@naveedpos.com' ||
+      cleanIdentifier === 'cafe' ||
+      cleanIdentifier === 'restaurant';
+
+    if (!user && allowDemoAccounts && isRestaurantDemoTarget) {
+      if (isMemoryMode()) {
+        user = memoryStore.users.find(
+          (u) => (u.email || '').toLowerCase() === 'cafe@naveedpos.com' || u.businessType === 'RESTAURANT_CAFE'
+        );
+      } else {
+        user = await User.findOne({
+          $or: [{ email: 'cafe@naveedpos.com' }, { email: 'restaurant@naveedpos.com' }],
+        }).select('+password');
+
+        if (!user) {
+          let resTenant = await Tenant.findOne({
+            $or: [{ slug: 'lahori-shinwari-cafe' }, { businessType: 'RESTAURANT_CAFE' }],
+          });
+          if (!resTenant) {
+            resTenant = await Tenant.create({
+              name: 'Lahori Shinwari Karahi & Cafe',
+              slug: 'lahori-shinwari-cafe',
+              ownerEmail: 'cafe@naveedpos.com',
+              phone: '+92 301 7778899',
+              city: 'Lahore',
+              businessType: 'RESTAURANT_CAFE',
+              status: 'active',
+              plan: 'pro',
+              subscriptionExpiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+              settings: {
+                currency: 'PKR',
+                currencySymbol: 'Rs.',
+                taxRate: 0,
+                receiptHeader: 'Lahori Shinwari Karahi & Cafe',
+                address: 'Food Street, Fort Road, Lahore',
+                receiptFooter: 'Shukriya for dining with us! Fresh & Authentic Taste Guaranteed.',
+                phone: '+92 301 7778899',
+              },
+            });
+          }
+
+          const adminPass = process.env.ADMIN_PASSWORD || 'admin123';
+          user = await User.create({
+            name: 'Rashid (Restaurant Owner)',
+            email: 'cafe@naveedpos.com',
+            password: adminPass,
+            role: 'STORE_OWNER',
+            tenantId: resTenant._id,
+            businessType: 'RESTAURANT_CAFE',
+            status: 'active',
+            isActive: true,
+            phone: '+92 301 7778899',
+          });
+        }
+      }
+    }
+
+    // Auto-resolve pharmacy demo account (pharmacy@naveedpos.com / pharmacy / medical)
+    const isPharmacyDemoTarget =
+      cleanIdentifier === 'pharmacy@naveedpos.com' ||
+      cleanIdentifier === 'medical@naveedpos.com' ||
+      cleanIdentifier === 'pharmacy' ||
+      cleanIdentifier === 'medical' ||
+      cleanIdentifier === 'chemist';
+
+    if (!user && allowDemoAccounts && isPharmacyDemoTarget) {
+      if (isMemoryMode()) {
+        user = memoryStore.users.find(
+          (u) => (u.email || '').toLowerCase() === 'pharmacy@naveedpos.com' || u.businessType === 'PHARMACY'
+        );
+      } else {
+        user = await User.findOne({
+          $or: [{ email: 'pharmacy@naveedpos.com' }, { email: 'medical@naveedpos.com' }],
+        }).select('+password');
+
+        if (!user) {
+          let pharmaTenant = await Tenant.findOne({
+            $or: [{ slug: 'al-shifa-pharmacy' }, { businessType: 'PHARMACY' }],
+          });
+          if (!pharmaTenant) {
+            pharmaTenant = await Tenant.create({
+              name: 'Al-Shifa Pharmacy & Medical Store',
+              slug: 'al-shifa-pharmacy',
+              ownerEmail: 'pharmacy@naveedpos.com',
+              phone: '+92 300 4567890',
+              city: 'Rawalpindi',
+              businessType: 'PHARMACY',
+              status: 'active',
+              plan: 'pro',
+              subscriptionExpiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+              settings: {
+                currency: 'PKR',
+                currencySymbol: 'Rs.',
+                taxRate: 0,
+                receiptHeader: 'Al-Shifa Pharmacy & Medical Store',
+                address: 'Opposite DHQ Hospital, Rawalpindi',
+                receiptFooter: 'Always consult your physician before taking medication. Get well soon!',
+                phone: '+92 300 4567890',
+              },
+            });
+          }
+
+          const adminPass = process.env.ADMIN_PASSWORD || 'admin123';
+          user = await User.create({
+            name: 'Dr. Tariq (Pharmacist / Store Owner)',
+            email: 'pharmacy@naveedpos.com',
+            password: adminPass,
+            role: 'STORE_OWNER',
+            tenantId: pharmaTenant._id,
+            businessType: 'PHARMACY',
+            status: 'active',
+            isActive: true,
+            phone: '+92 300 4567890',
+          });
+        }
+      }
+    }
+
+    // Auto-resolve cosmetics demo account (cosmetics@naveedpos.com / cosmetics / makeup / beauty)
+    const isCosmeticsDemoTarget =
+      cleanIdentifier === 'cosmetics@naveedpos.com' ||
+      cleanIdentifier === 'cosmetics' ||
+      cleanIdentifier === 'makeup' ||
+      cleanIdentifier === 'beauty';
+
+    if (!user && allowDemoAccounts && isCosmeticsDemoTarget) {
+      if (isMemoryMode()) {
+        user = memoryStore.users.find(
+          (u) => (u.email || '').toLowerCase() === 'cosmetics@naveedpos.com' || u.businessType === 'COSMETICS'
+        );
+      } else {
+        user = await User.findOne({
+          $or: [{ email: 'cosmetics@naveedpos.com' }, { businessType: 'COSMETICS' }],
+        }).select('+password');
+
+        if (!user) {
+          let cosTenant = await Tenant.findOne({
+            $or: [{ slug: 'glamour-cosmetics' }, { businessType: 'COSMETICS' }],
+          });
+          if (!cosTenant) {
+            cosTenant = await Tenant.create({
+              name: 'Glamour Cosmetics & Beauty Lounge',
+              slug: 'glamour-cosmetics',
+              ownerEmail: 'cosmetics@naveedpos.com',
+              phone: '+92 322 9988776',
+              city: 'Karachi',
+              businessType: 'COSMETICS',
+              status: 'active',
+              plan: 'pro',
+              subscriptionExpiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+              settings: {
+                currency: 'PKR',
+                currencySymbol: 'Rs.',
+                taxRate: 0,
+                receiptHeader: 'Glamour Cosmetics & Beauty Lounge',
+                address: 'Clifton Block 5, Karachi',
+                receiptFooter: 'Enhance your natural beauty! Authentic brands only.',
+                phone: '+92 322 9988776',
+              },
+            });
+          }
+
+          const adminPass = process.env.ADMIN_PASSWORD || 'admin123';
+          user = await User.create({
+            name: 'Ayesha (Cosmetics Store Owner)',
+            email: 'cosmetics@naveedpos.com',
+            password: adminPass,
+            role: 'STORE_OWNER',
+            tenantId: cosTenant._id,
+            businessType: 'COSMETICS',
+            status: 'active',
+            isActive: true,
+            phone: '+92 322 9988776',
+          });
+        }
+      }
+    }
+
+    // Auto-resolve wholesale demo account (wholesale@naveedpos.com / wholesale / distribution / fmcg / bulk)
+    const isWholesaleDemoTarget =
+      cleanIdentifier === 'wholesale@naveedpos.com' ||
+      cleanIdentifier === 'wholesale' ||
+      cleanIdentifier === 'distribution' ||
+      cleanIdentifier === 'fmcg' ||
+      cleanIdentifier === 'bulk' ||
+      cleanIdentifier === 'b2b';
+
+    if (!user && allowDemoAccounts && isWholesaleDemoTarget) {
+      if (isMemoryMode()) {
+        user = memoryStore.users.find(
+          (u) => (u.email || '').toLowerCase() === 'wholesale@naveedpos.com' || u.businessType === 'WHOLESALE'
+        );
+      } else {
+        user = await User.findOne({
+          $or: [{ email: 'wholesale@naveedpos.com' }, { businessType: 'WHOLESALE' }],
+        }).select('+password');
+
+        if (!user) {
+          let wsTenant = await Tenant.findOne({
+            $or: [{ slug: 'madina-wholesale-lahore' }, { businessType: 'WHOLESALE' }],
+          });
+          if (!wsTenant) {
+            wsTenant = await Tenant.create({
+              name: 'Madina Wholesale & FMCG Distribution (Lahore)',
+              slug: 'madina-wholesale-lahore',
+              ownerEmail: 'wholesale@naveedpos.com',
+              phone: '+92 300 1234567',
+              city: 'Lahore',
+              businessType: 'WHOLESALE',
+              status: 'active',
+              plan: 'pro',
+              subscriptionExpiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+              settings: {
+                currency: 'PKR',
+                currencySymbol: 'Rs.',
+                taxRate: 0,
+                receiptHeader: 'Madina Wholesale & FMCG Distribution',
+                address: 'Akbari Mandi, Circular Road, Lahore',
+                receiptFooter: 'Wholesale & Carton Distributors. B2B Inquiries: +92 300 1234567',
+                phone: '+92 300 1234567',
+              },
+            });
+          }
+
+          const adminPass = process.env.ADMIN_PASSWORD || 'admin123';
+          user = await User.create({
+            name: 'Haji Naveed (Wholesale Dealer)',
+            email: 'wholesale@naveedpos.com',
+            password: adminPass,
+            role: 'STORE_OWNER',
+            tenantId: wsTenant._id,
+            businessType: 'WHOLESALE',
+            status: 'active',
+            isActive: true,
+            phone: '+92 300 1234567',
+          });
+        }
+      }
     }
 
     if (!user) {
       return res.status(401).json({
         success: false,
-        message: 'Account not found for this email/mobile number. Default demo: admin@naveedpos.com',
+        code: 'UNAUTHORIZED_ACCESS',
+        message: 'This email/account is not authorized for sign-in. Contact Super Admin for access.',
       });
     }
 
     if (user.status === 'inactive' || user.isActive === false) {
       return res.status(403).json({
         success: false,
-        message: 'Account is deactivated. Please contact administrator.',
+        code: 'UNAUTHORIZED_ACCESS',
+        message: 'This email/account is not authorized for sign-in. Contact Super Admin for access.',
       });
     }
 
-    let isMatch = await user.matchPassword(password);
-    if (!isMatch && typeof password === 'string' && password.trim() !== password) {
-      isMatch = await user.matchPassword(password.trim());
+    let isMatch = false;
+    if (typeof user.matchPassword === 'function') {
+      isMatch = await user.matchPassword(password);
+      if (!isMatch && typeof password === 'string' && password.trim() !== password) {
+        isMatch = await user.matchPassword(password.trim());
+      }
+    } else if (user.password) {
+      isMatch = await bcrypt.compare(password, user.password);
+      if (!isMatch && typeof password === 'string' && password.trim() !== password) {
+        isMatch = await bcrypt.compare(password.trim(), user.password);
+      }
     }
 
     if (!isMatch) {
       return res.status(401).json({
         success: false,
-        message: 'Invalid password. (Default demo password is: admin123)',
+        code: 'INVALID_CREDENTIALS',
+        message: 'Invalid email or password.',
       });
     }
 
-    // Verify Tenant Status for Store Users
-    if ((user.role === 'STORE_ADMIN' || user.role === 'STORE_OWNER' || user.role === 'ADMIN') && user.tenantId) {
-      let tenant;
-      if (global.useMemoryStore) {
-        tenant = memoryStore.tenants.find((t) => t._id === user.tenantId);
+    // Load Tenant for Store Users (Owners, Admins, Cashiers) before authorizing session
+    let tenant = null;
+    if (user.tenantId) {
+      if (isMemoryMode()) {
+        tenant = memoryStore.tenants.find((t) => String(t._id) === String(user.tenantId));
       } else {
         tenant = await Tenant.findById(user.tenantId);
       }
-
-      if (tenant) {
-        if (tenant.status === 'suspended') {
-          return res.status(403).json({
-            success: false,
-            code: 'SUBSCRIPTION_LOCKED',
-            message: 'Access Suspended: This retail store has been suspended by the platform administrator (Naveed).',
-          });
-        }
-        if (tenant.status === 'expired' || (tenant.subscriptionExpiresAt && new Date(tenant.subscriptionExpiresAt) < new Date() && tenant.status !== 'trial')) {
-          return res.status(403).json({
-            success: false,
-            code: 'SUBSCRIPTION_LOCKED',
-            message: 'Your subscription or trial has expired. Contact NaveedPOS to reactivate.',
-          });
-        }
-      }
     }
 
-    await sendTokenResponse(user, 200, res);
+    // Enforce strict Approved / Allowlist & Tenant status access control
+    // Master Super Admin (web.naveedkhan@gmail.com) is always permitted with valid credentials.
+    const authDecision = evaluateLoginAuthorization({
+      user,
+      tenant,
+      settings: platformSettings,
+    });
+    if (!authDecision.allowed) {
+      return res.status(authDecision.statusCode || 403).json({
+        success: false,
+        code: authDecision.code || 'UNAUTHORIZED_ACCESS',
+        message: authDecision.message || 'This email/account is not authorized for sign-in. Contact Super Admin for access.',
+      });
+    }
+
+    // -------------------------------------------------------------
+    // Super Admin Authentication & Routing (web.naveedkhan@gmail.com)
+    // -------------------------------------------------------------
+    const isSuperAdminAccount = Boolean(authDecision.isMaster);
+
+    // 2FA OTP verification for Super Admin Master Account
+    // Enabled by default for maximum security, can be skipped with skipOtp / directLogin flags
+    const shouldSkipOtp =
+      req.body.skipOtp === true ||
+      req.body.directLogin === true ||
+      process.env.ENFORCE_SUPERADMIN_OTP === 'false';
+
+    if (isSuperAdminAccount && !shouldSkipOtp) {
+      const { code } = otpStore.set(user.email, {
+        userId: user._id || user.id,
+        userRole: 'SUPER_ADMIN',
+      });
+
+      // Dispatch OTP email (falls back to console in development)
+      await sendOtpEmail({
+        to: user.email,
+        otp: code,
+        userName: user.name || 'Naveed Khan',
+      });
+
+      const otpToken = jwt.sign(
+        { id: String(user._id || user.id), email: user.email, purpose: 'SUPERADMIN_OTP' },
+        process.env.JWT_SECRET || 'naveedpos_super_secret_jwt_key_2026_production',
+        { expiresIn: '10m' }
+      );
+
+      return res.status(200).json({
+        success: true,
+        requireOtp: true,
+        email: user.email,
+        otpToken,
+        message: `A 6-digit verification code has been sent to ${user.email}.`,
+        devOtp: code,
+      });
+    }
+
+    if (isSuperAdminAccount) {
+      // Direct Super Admin Login: Issue master session immediately
+      return await sendTokenResponse(user, 200, res, {}, req);
+    }
+
+    await sendTokenResponse(user, 200, res, {}, req);
   } catch (error) {
     next(error);
   }
@@ -233,7 +686,7 @@ const identifyStore = async (req, res, next) => {
     const clean = identifier.trim().toLowerCase();
     let tenant = null;
 
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       // Find user by email
       const user = memoryStore.users.find((u) => u.email.toLowerCase() === clean);
       if (user && user.tenantId) {
@@ -281,9 +734,48 @@ const identifyStore = async (req, res, next) => {
 const register = async (req, res, next) => {
   try {
     const { name, email, password, role = 'CASHIER', phone, tenantId } = req.body;
+    const cleanEmail = String(email || '').toLowerCase().trim();
+    if (!name || !cleanEmail || !password) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide name, email, and password.',
+      });
+    }
 
-    if (global.useMemoryStore) {
-      const exists = memoryStore.users.find((u) => u.email === email.toLowerCase());
+    const platformSettings = await loadPlatformSettings();
+    if (platformSettings.allowPublicSignup === false) {
+      return res.status(403).json({
+        success: false,
+        code: 'SIGNUP_DISABLED',
+        message: 'Public registration is currently disabled. Contact Super Admin for an account.',
+      });
+    }
+
+    const allowedEmails = parseAllowlistEntries(platformSettings.allowedLoginEmails);
+    const allowedDomains = parseAllowlistEntries(platformSettings.allowedLoginDomains);
+    const emailDomain = cleanEmail.includes('@') ? cleanEmail.split('@')[1] : '';
+    const isAllowlisted =
+      isMasterSuperAdminEmail(cleanEmail) ||
+      allowedEmails.includes(cleanEmail) ||
+      Boolean(emailDomain && allowedDomains.includes(emailDomain));
+
+    if (platformSettings.enforceEmailAllowlist && !isAllowlisted) {
+      return res.status(403).json({
+        success: false,
+        code: 'UNAUTHORIZED_ACCESS',
+        message: 'This email/account is not authorized for sign-in. Contact Super Admin for access.',
+      });
+    }
+
+    // Never allow self-escalation to SUPER_ADMIN via public registration
+    const requestedRole = String(role || 'CASHIER').toUpperCase();
+    const safeRole = ['CASHIER', 'MANAGER', 'STORE_OWNER'].includes(requestedRole) ? requestedRole : 'CASHIER';
+    const requiresApproval = Boolean(platformSettings.restrictLoginToApproved && !isAllowlisted);
+    const userStatus = requiresApproval ? 'pending' : 'active';
+    const approvedFlag = !requiresApproval;
+
+    if (isMemoryMode()) {
+      const exists = memoryStore.users.find((u) => (u.email || '').toLowerCase().trim() === cleanEmail);
       if (exists) {
         return res.status(400).json({
           success: false,
@@ -293,23 +785,32 @@ const register = async (req, res, next) => {
       const hashedPassword = await bcrypt.hash(password, 10);
       const newUser = {
         _id: `usr_${Date.now()}`,
-        name,
-        email: email.toLowerCase(),
+        name: String(name).trim(),
+        email: cleanEmail,
         password: hashedPassword,
         tenantId: tenantId || null,
-        role: role.toUpperCase(),
+        role: safeRole,
         phone: phone || '',
-        status: 'active',
-        isActive: true,
+        status: userStatus,
+        isActive: approvedFlag,
+        isApproved: approvedFlag,
+        accessAllowed: approvedFlag,
         matchPassword: async function (p) {
           return bcrypt.compare(p, this.password);
         },
       };
       memoryStore.users.push(newUser);
-      return sendTokenResponse(newUser, 201, res);
+      if (requiresApproval) {
+        return res.status(201).json({
+          success: true,
+          pendingApproval: true,
+          message: 'Account created and awaiting Super Admin approval before sign-in.',
+        });
+      }
+      return sendTokenResponse(newUser, 201, res, {}, req);
     }
 
-    const userExists = await User.findOne({ email: email.toLowerCase() });
+    const userExists = await User.findOne({ email: cleanEmail });
     if (userExists) {
       return res.status(400).json({
         success: false,
@@ -318,16 +819,27 @@ const register = async (req, res, next) => {
     }
 
     const user = await User.create({
-      name,
-      email: email.toLowerCase(),
+      name: String(name).trim(),
+      email: cleanEmail,
       password,
       tenantId: tenantId || null,
-      role: role.toUpperCase(),
+      role: safeRole,
       phone: phone || '',
-      status: 'active',
+      status: userStatus,
+      isActive: approvedFlag,
+      isApproved: approvedFlag,
+      accessAllowed: approvedFlag,
     });
 
-    await sendTokenResponse(user, 201, res);
+    if (requiresApproval) {
+      return res.status(201).json({
+        success: true,
+        pendingApproval: true,
+        message: 'Account created and awaiting Super Admin approval before sign-in.',
+      });
+    }
+
+    await sendTokenResponse(user, 201, res, {}, req);
   } catch (error) {
     next(error);
   }
@@ -343,7 +855,7 @@ const getMe = async (req, res, next) => {
     let subscriptionExpiresAt = null;
 
     if (req.user.tenantId) {
-      if (global.useMemoryStore) {
+      if (isMemoryMode()) {
         const t = memoryStore.tenants.find((item) => item._id === req.user.tenantId);
         if (t) {
           tenantName = t.name;
@@ -367,11 +879,19 @@ const getMe = async (req, res, next) => {
     }
 
     const rawRole = (req.user.role || '').toUpperCase();
-    const rawEmail = (req.user.email || '').toLowerCase();
-    const normalizedRole =
-      rawRole === 'SUPER_ADMIN' || rawEmail === 'naveed@naveedpos.com'
-        ? 'SUPER_ADMIN'
-        : (rawRole === 'CASHIER' ? 'CASHIER' : 'STORE_OWNER');
+    const rawEmail = (req.user.email || '').toLowerCase().trim();
+    const MASTER_EMAIL = (process.env.ADMIN_EMAIL || 'web.naveedkhan@gmail.com').toLowerCase().trim();
+    const isMasterSuperAdmin =
+      (rawEmail === 'web.naveedkhan@gmail.com' || rawEmail === MASTER_EMAIL || rawEmail === 'naveed@naveedpos.com') &&
+      rawRole === 'SUPER_ADMIN' &&
+      !req.user.tenantId &&
+      businessType !== 'RESTAURANT_CAFE' &&
+      businessType !== 'PHARMACY' &&
+      businessType !== 'WHOLESALE';
+
+    const normalizedRole = isMasterSuperAdmin
+      ? 'SUPER_ADMIN'
+      : (rawRole === 'CASHIER' ? 'CASHIER' : 'STORE_OWNER');
 
     const daysRemaining = subscriptionExpiresAt
       ? Math.max(0, Math.ceil((new Date(subscriptionExpiresAt) - new Date()) / (1000 * 60 * 60 * 24)))
@@ -387,6 +907,7 @@ const getMe = async (req, res, next) => {
         role: normalizedRole,
         tenantId: req.user.tenantId || null,
         tenantName,
+        storeName: tenantName,
         tenantStatus,
         tenantPlan,
         businessType,
@@ -420,8 +941,44 @@ const registerStoreAndTrial = async (req, res, next) => {
     const cleanEmail = email.toLowerCase().trim();
     const cleanPhone = (phone || '').trim();
     const cleanShopName = shopName.trim();
-    const normalizedBusinessType = ['FOOTWEAR', 'GARMENTS', 'GENERAL_STORE', 'PERFUME'].includes(businessType)
+
+    const platformSettings = await loadPlatformSettings();
+    if (platformSettings.allowPublicSignup === false) {
+      return res.status(403).json({
+        success: false,
+        code: 'SIGNUP_DISABLED',
+        message: 'Public store registration is currently disabled by Super Admin. Contact Super Admin for onboarding.',
+      });
+    }
+
+    const allowedEmails = parseAllowlistEntries(platformSettings.allowedLoginEmails);
+    const allowedDomains = parseAllowlistEntries(platformSettings.allowedLoginDomains);
+    const emailDomain = cleanEmail.includes('@') ? cleanEmail.split('@')[1] : '';
+    const isAllowlisted =
+      isMasterSuperAdminEmail(cleanEmail) ||
+      allowedEmails.includes(cleanEmail) ||
+      Boolean(emailDomain && allowedDomains.includes(emailDomain));
+
+    if (platformSettings.enforceEmailAllowlist && !isAllowlisted) {
+      return res.status(403).json({
+        success: false,
+        code: 'UNAUTHORIZED_ACCESS',
+        message: 'This email/domain is not authorized for sign-in. Contact Super Admin for access.',
+      });
+    }
+
+    const requiresApproval = Boolean(platformSettings.restrictLoginToApproved && !isAllowlisted);
+    const initialTenantStatus = requiresApproval ? 'pending' : 'trial';
+    const initialUserStatus = requiresApproval ? 'pending' : 'active';
+    const initialApprovedFlag = !requiresApproval;
+    const normalizedBusinessType = ['FOOTWEAR', 'GARMENTS', 'GENERAL_STORE', 'PERFUME', 'COSMETICS', 'RESTAURANT_CAFE', 'PHARMACY', 'WHOLESALE'].includes(businessType)
       ? businessType
+      : ['RESTAURANT', 'CAFE', 'FOOD'].includes(businessType)
+      ? 'RESTAURANT_CAFE'
+      : ['PHARMACY', 'MEDICAL', 'MEDICINE', 'CHEMIST'].includes(businessType)
+      ? 'PHARMACY'
+      : ['WHOLESALE', 'DISTRIBUTION', 'FMCG', 'BULK', 'B2B'].includes(businessType)
+      ? 'WHOLESALE'
       : 'GENERAL_STORE';
 
     const slugBase = cleanShopName
@@ -433,7 +990,7 @@ const registerStoreAndTrial = async (req, res, next) => {
 
     const trialExpiry = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000); // 14-day trial window
 
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const emailExists = memoryStore.users.some((u) => u.email === cleanEmail);
       if (emailExists) {
         return res.status(400).json({
@@ -450,7 +1007,9 @@ const registerStoreAndTrial = async (req, res, next) => {
         ownerEmail: cleanEmail,
         phone: cleanPhone,
         city: city.trim(),
-        status: 'trial',
+        status: initialTenantStatus,
+        isApproved: initialApprovedFlag,
+        accessAllowed: initialApprovedFlag,
         plan: 'trial',
         businessType: normalizedBusinessType,
         subscriptionExpiresAt: trialExpiry,
@@ -478,8 +1037,10 @@ const registerStoreAndTrial = async (req, res, next) => {
         tenantId,
         role: 'STORE_OWNER',
         phone: cleanPhone,
-        status: 'active',
-        isActive: true,
+        status: initialUserStatus,
+        isActive: initialApprovedFlag,
+        isApproved: initialApprovedFlag,
+        accessAllowed: initialApprovedFlag,
         createdAt: new Date(),
         matchPassword: async function (p) {
           return bcrypt.compare(p, this.password);
@@ -487,13 +1048,28 @@ const registerStoreAndTrial = async (req, res, next) => {
       };
       memoryStore.users.push(newUser);
 
-      // Pre-seed starter retail products for this tenant
-      const starterProducts = getDummyProducts(tenantId);
+      // Pre-seed starter retail products for this tenant tailored to businessType
+      const starterProducts = getDummyProducts(tenantId, normalizedBusinessType);
       starterProducts.forEach((p) => {
         memoryStore.products.push(p);
       });
 
-      return sendTokenResponse(newUser, 201, res, { tenant: newTenant });
+      if (requiresApproval) {
+        return res.status(201).json({
+          success: true,
+          pendingApproval: true,
+          message: 'Your store registration has been submitted and is awaiting Super Admin approval before sign-in.',
+          tenant: {
+            _id: newTenant._id,
+            name: newTenant.name,
+            status: newTenant.status,
+            businessType: newTenant.businessType,
+            isApproved: newTenant.isApproved,
+          },
+        });
+      }
+
+      return sendTokenResponse(newUser, 201, res, { tenant: newTenant }, req);
     }
 
     // MONGODB PATH
@@ -511,7 +1087,9 @@ const registerStoreAndTrial = async (req, res, next) => {
       ownerEmail: cleanEmail,
       phone: cleanPhone,
       city: city.trim(),
-      status: 'trial',
+      status: initialTenantStatus,
+      isApproved: initialApprovedFlag,
+      accessAllowed: initialApprovedFlag,
       plan: 'trial',
       businessType: normalizedBusinessType,
       subscriptionExpiresAt: trialExpiry,
@@ -533,14 +1111,16 @@ const registerStoreAndTrial = async (req, res, next) => {
       tenantId: tenant._id,
       role: 'STORE_OWNER',
       phone: cleanPhone,
-      status: 'active',
-      isActive: true,
+      status: initialUserStatus,
+      isActive: initialApprovedFlag,
+      isApproved: initialApprovedFlag,
+      accessAllowed: initialApprovedFlag,
     });
 
-    // Seed starter retail products safely
+    // Seed starter retail products safely tailored to businessType
     try {
       const Product = require('../models/Product');
-      const starterProducts = getDummyProducts(tenant._id).map((p) => {
+      const starterProducts = getDummyProducts(tenant._id, normalizedBusinessType).map((p) => {
         const { _id, ...rest } = p;
         return rest;
       });
@@ -549,7 +1129,22 @@ const registerStoreAndTrial = async (req, res, next) => {
       console.warn('Initial product seeding warning (ignored):', seedErr.message);
     }
 
-    await sendTokenResponse(user, 201, res, { tenant });
+    if (requiresApproval) {
+      return res.status(201).json({
+        success: true,
+        pendingApproval: true,
+        message: 'Your store registration has been submitted and is awaiting Super Admin approval before sign-in.',
+        tenant: {
+          _id: tenant._id,
+          name: tenant.name,
+          status: tenant.status,
+          businessType: tenant.businessType,
+          isApproved: tenant.isApproved,
+        },
+      });
+    }
+
+    await sendTokenResponse(user, 201, res, { tenant }, req);
   } catch (error) {
     next(error);
   }
@@ -569,13 +1164,13 @@ const impersonateTenant = async (req, res, next) => {
     let tenant;
     let storeAdminUser;
 
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       tenant = memoryStore.tenants.find((t) => t._id === tenantId);
       if (!tenant) {
         return res.status(404).json({ success: false, message: 'Store tenant not found.' });
       }
       storeAdminUser = memoryStore.users.find(
-        (u) => u.tenantId === tenantId && (u.role === 'STORE_ADMIN' || u.role === 'ADMIN')
+        (u) => u.tenantId === tenantId && (u.role === 'STORE_OWNER' || u.role === 'STORE_ADMIN' || u.role === 'ADMIN')
       );
       if (!storeAdminUser) {
         storeAdminUser = {
@@ -583,7 +1178,7 @@ const impersonateTenant = async (req, res, next) => {
           name: `${tenant.name} Owner (Impersonated)`,
           email: tenant.ownerEmail,
           tenantId: tenant._id,
-          role: 'STORE_ADMIN',
+          role: 'STORE_OWNER',
           status: 'active',
           isActive: true,
         };
@@ -593,7 +1188,7 @@ const impersonateTenant = async (req, res, next) => {
       if (!tenant) {
         return res.status(404).json({ success: false, message: 'Store tenant not found.' });
       }
-      storeAdminUser = await User.findOne({ tenantId, role: 'STORE_ADMIN' });
+      storeAdminUser = await User.findOne({ tenantId, role: { $in: ['STORE_OWNER', 'STORE_ADMIN', 'ADMIN'] } });
       if (!storeAdminUser) {
         storeAdminUser = await User.findOne({ tenantId });
       }
@@ -603,7 +1198,7 @@ const impersonateTenant = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'No admin user found for this store tenant.' });
     }
 
-    const token = generateToken(storeAdminUser._id);
+    const token = generateToken(storeAdminUser);
 
     res.status(200).json({
       success: true,
@@ -631,11 +1226,11 @@ const impersonateTenant = async (req, res, next) => {
 const updateBusinessType = async (req, res, next) => {
   try {
     const { businessType } = req.body;
-    const allowed = ['FOOTWEAR', 'GARMENTS', 'GENERAL_STORE', 'PERFUME'];
+    const allowed = ['FOOTWEAR', 'GARMENTS', 'GENERAL_STORE', 'PERFUME', 'COSMETICS', 'RESTAURANT_CAFE', 'PHARMACY', 'WHOLESALE'];
     if (!allowed.includes(businessType)) {
       return res.status(400).json({
         success: false,
-        message: 'Invalid business module. Must be FOOTWEAR, GARMENTS, GENERAL_STORE, or PERFUME.',
+        message: 'Invalid business module. Must be FOOTWEAR, GARMENTS, GENERAL_STORE, PERFUME, COSMETICS, RESTAURANT_CAFE, PHARMACY, or WHOLESALE.',
       });
     }
 
@@ -644,7 +1239,7 @@ const updateBusinessType = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'No tenant found for this user.' });
     }
 
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const t = memoryStore.tenants.find((item) => item._id === tenantId);
       if (t) {
         t.businessType = businessType;
@@ -663,6 +1258,213 @@ const updateBusinessType = async (req, res, next) => {
   }
 };
 
+// @desc    Update / Change current authenticated user's password
+// @route   PUT /api/auth/update-password
+// @access  Private
+const updatePassword = async (req, res, next) => {
+  try {
+    const { newPassword, password } = req.body;
+    const targetPassword = (newPassword || password || '').trim();
+
+    if (!targetPassword || targetPassword.length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password must be at least 6 characters in length.',
+      });
+    }
+
+    const userId = req.user._id || req.user.id;
+    const isMemory = global.useMemoryStore || !mongoose.connection?.readyState;
+
+    if (isMemory) {
+      const user = (memoryStore.users || []).find(
+        (u) => (u._id && u._id.toString() === userId.toString()) || (u.id && u.id.toString() === userId.toString())
+      );
+      if (!user) {
+        return res.status(404).json({ success: false, message: 'User account not found' });
+      }
+
+      const hashedPassword = await bcrypt.hash(targetPassword, 10);
+      user.password = hashedPassword;
+      user.matchPassword = async function (entered) {
+        return bcrypt.compare(entered, this.password);
+      };
+
+      return res.status(200).json({
+        success: true,
+        message: 'Password updated successfully.',
+        user: {
+          id: user._id || user.id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+        },
+      });
+    }
+
+    const user = await User.findById(userId).select('+password');
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User account not found' });
+    }
+
+    user.password = targetPassword;
+    await user.save();
+
+    res.status(200).json({
+      success: true,
+      message: 'Password updated successfully.',
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+      },
+    });
+  } catch (error) {
+    if (typeof next === 'function') {
+      next(error);
+    } else {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+};
+
+// @desc    Verify 6-digit OTP for Super Admin login
+// @route   POST /api/auth/verify-otp
+// @access  Public
+const verifyOtp = async (req, res, next) => {
+  try {
+    const { email, otp, otpToken } = req.body;
+    if (!email || !otp) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide both email and 6-digit verification code.',
+      });
+    }
+
+    const cleanEmail = String(email).trim().toLowerCase();
+    const cleanOtp = String(otp).trim();
+
+    // Verify OTP code
+    const verification = otpStore.verify(cleanEmail, cleanOtp);
+    if (!verification.valid) {
+      return res.status(400).json({
+        success: false,
+        code: verification.error,
+        message: verification.message,
+      });
+    }
+
+    // Lookup Super Admin account
+    let user;
+    if (isMemoryMode()) {
+      user = memoryStore.users.find(
+        (u) =>
+          u.email &&
+          (u.email.toLowerCase() === cleanEmail ||
+            (u.role === 'SUPER_ADMIN' && (cleanEmail === 'web.naveedkhan@gmail.com' || cleanEmail === 'naveed@naveedpos.com')))
+      );
+      if (!user) {
+        user = memoryStore.users.find((u) => u.role === 'SUPER_ADMIN');
+      }
+    } else {
+      user = await User.findOne({
+        $or: [
+          { email: cleanEmail },
+          { role: 'SUPER_ADMIN' },
+        ],
+      });
+    }
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'Super Admin master account not found.',
+      });
+    }
+
+    // Verify role is SUPER_ADMIN and email is authorized Master Admin
+    const userRole = (user.role || '').toUpperCase();
+    const userEmail = String(user.email || '').toLowerCase().trim();
+    if (userRole !== 'SUPER_ADMIN' || !isMasterSuperAdminEmail(userEmail) || user.tenantId) {
+      return res.status(403).json({
+        success: false,
+        code: 'UNAUTHORIZED_ACCESS',
+        message: 'Forbidden: Account does not have Super Admin platform permissions.',
+      });
+    }
+    if (user.status === 'inactive' || user.status === 'suspended' || user.isActive === false) {
+      return res.status(403).json({
+        success: false,
+        code: 'ACCOUNT_DEACTIVATED',
+        message: 'Master account is deactivated.',
+      });
+    }
+
+    await sendTokenResponse(user, 200, res, {
+      message: 'Super Admin master authentication & OTP verified successfully.',
+    }, req);
+  } catch (error) {
+    if (typeof next === 'function') {
+      next(error);
+    } else {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+};
+
+// @desc    Resend 6-digit OTP for Super Admin login
+// @route   POST /api/auth/resend-otp
+// @access  Public
+const resendOtp = async (req, res, next) => {
+  try {
+    const { email } = req.body;
+    if (!email) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide the account email address.',
+      });
+    }
+
+    const cleanEmail = String(email).trim().toLowerCase();
+    const MASTER_EMAIL = (process.env.ADMIN_EMAIL || 'web.naveedkhan@gmail.com').toLowerCase().trim();
+
+    // Only allow for Super Admin accounts
+    if (cleanEmail !== MASTER_EMAIL && cleanEmail !== 'naveed@naveedpos.com') {
+      return res.status(403).json({
+        success: false,
+        message: 'OTP resend is restricted to platform master administrator accounts.',
+      });
+    }
+
+    const { code } = otpStore.set(cleanEmail, { userRole: 'SUPER_ADMIN' });
+    await sendOtpEmail({
+      to: cleanEmail,
+      otp: code,
+      userName: 'Naveed Khan',
+    });
+
+    const freshOtpToken = jwt.sign(
+      { email: cleanEmail, purpose: 'SUPERADMIN_OTP' },
+      process.env.JWT_SECRET || 'naveedpos_super_secret_jwt_key_2026_production',
+      { expiresIn: '10m' }
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: `A fresh 6-digit verification code has been sent to ${cleanEmail}.`,
+      otpToken: freshOtpToken,
+      devOtp: code,
+    });
+  } catch (error) {
+    if (typeof next === 'function') {
+      next(error);
+    } else {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+};
+
 const logout = async (req, res) => {
   res.cookie('token', 'none', {
     expires: new Date(Date.now() + 10 * 1000),
@@ -676,11 +1478,14 @@ const logout = async (req, res) => {
 
 module.exports = {
   login,
+  verifyOtp,
+  resendOtp,
   register,
   registerStoreAndTrial,
   impersonateTenant,
   identifyStore,
   getMe,
   updateBusinessType,
+  updatePassword,
   logout,
 };

@@ -12,9 +12,11 @@ import {
   Store,
 } from 'lucide-react';
 import { formatCurrency } from '../../utils/currency';
+import { useAuth } from '../../context/AuthContext';
 import { getWhatsAppKhataReceiptUrl } from '../../utils/whatsapp';
 
 export default function KhataReceiptModal({ isOpen, onClose, receipt }) {
+  const { user, tenantName } = useAuth();
   const [copied, setCopied] = useState(false);
 
   if (!isOpen || !receipt) return null;
@@ -46,10 +48,23 @@ export default function KhataReceiptModal({ isOpen, onClose, receipt }) {
     receipt.orderNumber ||
     `REC-${Date.now().toString().slice(-6)}`;
 
-  const storeName = receipt.storeName || 'NaveedPOS Retail Mart';
+  const storeName =
+    receipt.storeName ||
+    receipt.tenantName ||
+    tenantName ||
+    user?.tenantName ||
+    user?.storeName ||
+    user?.shopName ||
+    localStorage.getItem('naveedpos_tenant_name') ||
+    'Retail Store';
 
   const handlePrint = () => {
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'visible';
     window.print();
+    setTimeout(() => {
+      document.body.style.overflow = originalOverflow;
+    }, 500);
   };
 
   const handleWhatsApp = () => {
@@ -71,10 +86,10 @@ export default function KhataReceiptModal({ isOpen, onClose, receipt }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-950/75 backdrop-blur-sm animate-fadeIn">
-      <div className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[95vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-950/75 backdrop-blur-sm animate-fadeIn print:static print:inset-auto print:p-0 print:bg-transparent print:backdrop-blur-none print:z-auto print:block">
+      <div className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[95vh] print:overflow-visible print:max-h-none print:transform-none print:shadow-none print:border-none print:bg-transparent print:w-full print:max-w-none print:p-0 print:block">
         {/* Top Header Actions */}
-        <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/80 dark:bg-slate-850/80">
+        <div className="no-print px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/80 dark:bg-slate-850/80">
           <div className="flex items-center space-x-2">
             <div className="p-1.5 rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-950 dark:text-brand-400">
               <Receipt className="w-4 h-4" />
@@ -92,7 +107,7 @@ export default function KhataReceiptModal({ isOpen, onClose, receipt }) {
         </div>
 
         {/* Printable Thermal Receipt Container */}
-        <div className="p-5 overflow-y-auto space-y-4 print:p-0 print:m-0 print:border-none print:shadow-none bg-slate-50/40 dark:bg-slate-900/40">
+        <div className="p-5 overflow-y-auto space-y-4 print:p-0 print:m-0 print:border-none print:shadow-none bg-slate-50/40 dark:bg-slate-900/40 print:overflow-visible print:max-h-none print:h-auto">
           {/* 80mm Thermal Paper Simulation Card */}
           <div
             id="khata-printable-slip"
@@ -102,7 +117,7 @@ export default function KhataReceiptModal({ isOpen, onClose, receipt }) {
             <div>
               <div className="flex items-center justify-center gap-1.5 text-slate-700 dark:text-slate-300 mb-1">
                 <Store className="w-4 h-4 text-brand-600" />
-                <h3 className="font-black text-sm uppercase tracking-wide text-slate-900 dark:text-white">
+                <h3 className="font-black text-sm uppercase tracking-wide text-slate-900 dark:text-white break-words">
                   {storeName}
                 </h3>
               </div>
@@ -220,13 +235,13 @@ export default function KhataReceiptModal({ isOpen, onClose, receipt }) {
         </div>
 
         {/* Action Buttons Toolbar */}
-        <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col gap-2">
+        <div className="no-print p-4 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col gap-2">
           <div className="grid grid-cols-2 gap-2">
             {/* 1-Tap WhatsApp Receipt Share */}
             <button
               type="button"
               onClick={handleWhatsApp}
-              className="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition flex items-center justify-center space-x-1.5 shadow-sm active:scale-95"
+              className="min-h-[44px] py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition flex items-center justify-center space-x-1.5 shadow-sm active:scale-[0.97]"
               title="Send WhatsApp Receipt to Customer"
             >
               <MessageSquare className="w-4 h-4" />
@@ -237,7 +252,7 @@ export default function KhataReceiptModal({ isOpen, onClose, receipt }) {
             <button
               type="button"
               onClick={handlePrint}
-              className="py-2.5 px-3 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white rounded-xl text-xs font-bold transition flex items-center justify-center space-x-1.5 shadow-sm active:scale-95"
+              className="min-h-[44px] py-2.5 px-3 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white rounded-xl text-xs font-bold transition flex items-center justify-center space-x-1.5 shadow-sm active:scale-[0.97]"
               title="Print 80mm Thermal Receipt"
             >
               <Printer className="w-4 h-4" />
@@ -249,7 +264,7 @@ export default function KhataReceiptModal({ isOpen, onClose, receipt }) {
             <button
               type="button"
               onClick={handleCopy}
-              className="py-2 px-3 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-semibold transition flex items-center justify-center space-x-1.5 active:scale-95"
+              className="min-h-[42px] py-2 px-3 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-semibold transition flex items-center justify-center space-x-1.5 active:scale-[0.97]"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copied ? 'Copied Slip!' : 'Copy Summary'}</span>
@@ -258,7 +273,7 @@ export default function KhataReceiptModal({ isOpen, onClose, receipt }) {
             <button
               type="button"
               onClick={onClose}
-              className="py-2 px-3 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-semibold transition active:scale-95"
+              className="min-h-[42px] py-2 px-3 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-semibold transition active:scale-[0.97]"
             >
               Done / Close
             </button>

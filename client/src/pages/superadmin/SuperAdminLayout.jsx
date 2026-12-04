@@ -34,7 +34,13 @@ const SuperAdminLayout = () => {
     }
   });
   const [pendingSlipsCount, setPendingSlipsCount] = useState(0);
-  const [totalStoresCount, setTotalStoresCount] = useState(0);
+  const [totalStoresCount, setTotalStoresCount] = useState(() => {
+    try {
+      return Number(localStorage.getItem('naveedpos_total_stores_count')) || 0;
+    } catch {
+      return 0;
+    }
+  });
 
   // Toggle sidebar for both mobile (< 1024px drawer) and desktop (collapsed / expanded)
   const handleToggleSidebar = () => {
@@ -63,6 +69,32 @@ const SuperAdminLayout = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  // Live synchronizer: Listen for dynamic store count & slip updates from child pages
+  useEffect(() => {
+    const handleStoresSync = (e) => {
+      const count = Number(e.detail);
+      if (!isNaN(count) && count >= 0) {
+        setTotalStoresCount(count);
+        try {
+          localStorage.setItem('naveedpos_total_stores_count', String(count));
+        } catch {}
+      }
+    };
+    const handleSlipsSync = (e) => {
+      const count = Number(e.detail);
+      if (!isNaN(count) && count >= 0) {
+        setPendingSlipsCount(count);
+      }
+    };
+
+    window.addEventListener('naveedpos_stores_count_sync', handleStoresSync);
+    window.addEventListener('naveedpos_slips_count_sync', handleSlipsSync);
+    return () => {
+      window.removeEventListener('naveedpos_stores_count_sync', handleStoresSync);
+      window.removeEventListener('naveedpos_slips_count_sync', handleSlipsSync);
+    };
+  }, []);
+
   // Fetch live metrics badge counts
   useEffect(() => {
     let isMounted = true;
@@ -70,8 +102,20 @@ const SuperAdminLayout = () => {
       .getMetrics()
       .then((res) => {
         if (isMounted && res.data?.success && res.data?.metrics) {
-          setPendingSlipsCount(res.data.metrics.pendingPaymentsCount || 0);
-          setTotalStoresCount(res.data.metrics.totalStoresCount || res.data.metrics.totalTenants || 0);
+          const m = res.data.metrics;
+          const liveStores =
+            m.stores?.total ??
+            m.totalStoresCount ??
+            m.totalTenants ??
+            m.totalStores ??
+            0;
+          if (liveStores > 0) {
+            setTotalStoresCount(liveStores);
+            try {
+              localStorage.setItem('naveedpos_total_stores_count', String(liveStores));
+            } catch {}
+          }
+          setPendingSlipsCount(m.pendingPaymentsCount ?? 0);
         }
       })
       .catch(() => {});
@@ -141,30 +185,30 @@ const SuperAdminLayout = () => {
       {/* ------------------------------------------------------------- */}
       {/* 1. UNIVERSAL TOP BAR (Desktop + Tablet + Mobile)              */}
       {/* ------------------------------------------------------------- */}
-      <header className="sticky top-0 z-40 backdrop-blur-xl bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white px-2.5 sm:px-4 py-2 flex items-center justify-between shadow-2xs select-none">
+      <header className="sticky top-0 z-40 w-full backdrop-blur-xl bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white px-2.5 sm:px-4 py-2 flex items-center justify-between gap-2 shadow-2xs select-none">
         {/* Left: Sidebar Toggle Icon Button + Brand Logo + Title */}
-        <div className="flex items-center space-x-2 sm:space-x-3">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 lg:flex-initial">
           {/* THE PROMINENT SIDEBAR ICON IN THE TOP BAR */}
           <button
             type="button"
             onClick={handleToggleSidebar}
             aria-label="Toggle Navigation Sidebar (Ctrl+B)"
             title="Toggle Sidebar (Ctrl+B)"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 transition-all text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700/80 shadow-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center p-2 sm:p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 transition-all text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700/80 shadow-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 flex-shrink-0"
           >
             <Menu className="w-5 h-5" />
           </button>
 
           {/* Super Admin Brand / Logo */}
-          <NavLink to="/super-admin" className="flex items-center space-x-2 group">
-            <div className="w-8.5 h-8.5 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 flex items-center justify-center text-white shadow-md shadow-indigo-500/20 group-hover:scale-105 transition-transform flex-shrink-0">
-              <ShieldCheck className="w-4.5 h-4.5" />
+          <NavLink to="/super-admin" className="flex items-center gap-2 group min-w-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 flex items-center justify-center text-white shadow-md shadow-indigo-500/20 group-hover:scale-105 transition-transform flex-shrink-0">
+              <ShieldCheck className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
             </div>
-            <div>
-              <span className="text-sm sm:text-base font-black tracking-tight text-slate-900 dark:text-white leading-tight block">
+            <div className="min-w-0">
+              <span className="text-sm sm:text-base font-black tracking-tight text-slate-900 dark:text-white leading-tight block truncate">
                 Naveed<span className="text-indigo-600 dark:text-indigo-400">POS</span>
               </span>
-              <span className="text-[9px] uppercase tracking-wider font-extrabold text-indigo-600 dark:text-indigo-400 block -mt-0.5">
+              <span className="text-[9px] uppercase tracking-wider font-extrabold text-indigo-600 dark:text-indigo-400 block -mt-0.5 truncate">
                 Platform Console
               </span>
             </div>
@@ -172,27 +216,28 @@ const SuperAdminLayout = () => {
         </div>
 
         {/* Right Actions: Pending Slips Badge + Stores Count + Theme Toggle + Sign Out */}
-        <div className="flex items-center space-x-2 sm:space-x-2.5">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 flex-shrink-0">
           {pendingSlipsCount > 0 && (
             <button
               onClick={() => navigate('/super-admin/payments')}
-              className="px-3 py-1.5 bg-amber-500/20 border border-amber-500/40 text-amber-700 dark:text-amber-300 rounded-xl text-xs font-black flex items-center gap-1.5 active:scale-95 transition shadow-xs min-h-[40px]"
+              className="h-9 px-2 sm:px-3 bg-amber-500/20 border border-amber-500/40 text-amber-700 dark:text-amber-300 rounded-xl text-[11px] sm:text-xs font-black flex items-center gap-1 sm:gap-1.5 active:scale-95 transition shadow-xs whitespace-nowrap"
               title="Pending Payment Verification Queue"
             >
-              <Clock className="w-4 h-4 text-amber-500 dark:text-amber-400 animate-pulse" />
-              <span>{pendingSlipsCount} Slips</span>
+              <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-500 dark:text-amber-400 animate-pulse flex-shrink-0" />
+              <span>{pendingSlipsCount}</span>
+              <span className="hidden sm:inline">Slips</span>
             </button>
           )}
 
           {totalStoresCount > 0 && (
-            <div className="hidden md:flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/60 text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <div className="hidden md:flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/60 text-xs font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">
               <Building2 className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" />
               <span>{totalStoresCount} Stores</span>
             </div>
           )}
 
           {/* Theme Toggle (Light / Dark Mode) */}
-          <ThemeToggle />
+          <ThemeToggle className="!min-h-[36px] !min-w-[36px] h-9 w-9 sm:h-auto sm:w-auto justify-center" />
 
           {/* Super Admin User Identifier */}
           <div className="hidden lg:flex items-center space-x-2 pl-2 border-l border-slate-200 dark:border-slate-800 text-xs">
@@ -204,7 +249,7 @@ const SuperAdminLayout = () => {
                 {user?.name || 'Naveed Super Admin'}
               </span>
               <span className="text-[10px] text-slate-400 block font-mono">
-                naveed@naveedpos.com
+                {user?.email || 'web.naveedkhan@gmail.com'}
               </span>
             </div>
           </div>
@@ -215,10 +260,10 @@ const SuperAdminLayout = () => {
               logout();
               navigate('/login', { replace: true });
             }}
-            className="p-2 sm:px-3 sm:py-1.5 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-900/40 transition flex items-center space-x-1.5 active:scale-95 min-h-[40px]"
+            className="h-9 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-900/40 transition flex items-center space-x-1.5 active:scale-95 whitespace-nowrap"
             title="Sign Out of Platform Console"
           >
-            <LogOut className="w-4 h-4" />
+            <LogOut className="w-4 h-4 flex-shrink-0" />
             <span className="hidden sm:inline">Logout</span>
           </button>
         </div>
@@ -326,7 +371,7 @@ const SuperAdminLayout = () => {
         )}
 
         <div
-          className={`fixed top-0 bottom-0 left-0 z-50 w-72 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 shadow-2xl transform transition-transform duration-300 ease-in-out lg:hidden flex flex-col ${
+          className={`fixed top-0 bottom-0 left-0 z-50 w-72 max-w-[85vw] bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 shadow-2xl transform transition-transform duration-300 ease-in-out lg:hidden flex flex-col ${
             isMobileOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
           role="dialog"
@@ -353,7 +398,7 @@ const SuperAdminLayout = () => {
               type="button"
               onClick={() => setIsMobileOpen(false)}
               aria-label="Close Navigation Menu"
-              className="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition min-tap"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-95"
             >
               <X className="w-5 h-5" />
             </button>
@@ -370,7 +415,7 @@ const SuperAdminLayout = () => {
                   end={item.end}
                   onClick={() => setIsMobileOpen(false)}
                   className={({ isActive }) =>
-                    `flex items-center space-x-3 px-3.5 py-3 rounded-xl text-xs font-bold transition-all min-tap ${
+                    `flex items-center space-x-3 px-3.5 py-3 rounded-xl text-xs font-bold transition-all min-h-[44px] ${
                       isActive
                         ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white shadow-md shadow-indigo-600/25'
                         : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -404,7 +449,7 @@ const SuperAdminLayout = () => {
                 logout();
                 navigate('/login', { replace: true });
               }}
-              className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/40 hover:bg-rose-100 transition flex items-center justify-center space-x-2 min-tap"
+              className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/40 hover:bg-rose-100 transition flex items-center justify-center space-x-2 min-h-[44px] active:scale-95"
             >
               <LogOut className="w-4 h-4" />
               <span>Sign Out of Platform</span>
@@ -415,7 +460,7 @@ const SuperAdminLayout = () => {
         {/* ------------------------------------------------------------- */}
         {/* 3. MAIN OUTLET CONTENT AREA                                   */}
         {/* ------------------------------------------------------------- */}
-        <main className="flex-1 flex flex-col overflow-y-auto bg-slate-50 dark:bg-slate-950 focus:outline-none">
+        <main className="flex-1 flex flex-col overflow-y-auto overflow-x-hidden w-full min-w-0 bg-slate-50 dark:bg-slate-950 focus:outline-none">
           <ErrorBoundary>
             <Outlet />
           </ErrorBoundary>

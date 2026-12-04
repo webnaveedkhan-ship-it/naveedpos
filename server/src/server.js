@@ -7,6 +7,7 @@ const cookieParser = require('cookie-parser');
 const morgan = require('morgan');
 const dotenv = require('dotenv');
 const connectDB = require('./config/db');
+const ensureSuperAdmin = require('./utils/ensureSuperAdmin');
 const { notFound, errorHandler } = require('./middleware/errorMiddleware');
 
 // Load environment variables
@@ -114,6 +115,7 @@ app.use('/api/customers', require('./routes/khataRoutes')); // Alias route for d
 app.use('/api/products', require('./routes/productRoutes'));
 app.use('/api/orders', require('./routes/orderRoutes'));
 app.use('/api/sales', require('./routes/orderRoutes')); // Alias route for direct sales queries
+app.use('/api/returns', require('./routes/salesReturnRoutes'));
 app.use('/api/analytics', require('./routes/analyticsRoutes'));
 app.use('/api/reports', require('./routes/reportRoutes'));
 app.use('/api/users', require('./routes/userRoutes'));
@@ -137,6 +139,9 @@ if (require.main === module) {
     console.log(`📡 Environment: ${process.env.NODE_ENV || 'development'}`);
     console.log(`🛡️  Security: Helmet, Gzip Compression, Strict CORS Active`);
     console.log(`==================================================\n`);
+
+    // Ensure exclusive Super Admin account is provisioned and ready on boot
+    ensureSuperAdmin().catch((e) => console.warn('ensureSuperAdmin boot notice:', e.message));
   });
 
   // Handle unhandled promise rejections

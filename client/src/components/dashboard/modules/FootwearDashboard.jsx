@@ -1,4 +1,6 @@
 import React from 'react';
+import { formatCurrency } from '../../../utils/currency';
+import TimeframeAnalyticsDiagram from '../TimeframeAnalyticsDiagram';
 import {
   Package,
   Layers,
@@ -12,6 +14,8 @@ import {
   CheckCircle2,
   RefreshCw,
   ShoppingBag,
+  Banknote,
+  BookOpen,
 } from 'lucide-react';
 
 const FootwearDashboard = ({ statsData, onAddProduct, onOpenPos }) => {
@@ -52,12 +56,17 @@ const FootwearDashboard = ({ statsData, onAddProduct, onOpenPos }) => {
     },
   ];
 
+  const todaySales = statsData?.todaySales ?? statsData?.totalSales ?? 0;
+  const netProfit = statsData?.netProfit ?? 0;
+  const pairsSold = statsData?.pairsSold ?? statsData?.todayUnitsSold ?? 0;
+  const khataBalance = statsData?.khataBalance ?? statsData?.totalDebt ?? statsData?.totalMarketDebt ?? 0;
+
   return (
     <div className="space-y-6">
       {/* Module Title & Industry Badge */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-gradient-to-r from-amber-500/10 via-amber-600/5 to-transparent border border-amber-500/20 rounded-2xl">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs">
         <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center font-black text-xl shadow-md shadow-amber-500/20">
+          <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center font-black text-xl shadow-md shadow-emerald-600/20">
             👟
           </div>
           <div>
@@ -65,12 +74,12 @@ const FootwearDashboard = ({ statsData, onAddProduct, onOpenPos }) => {
               <h2 className="text-lg font-black text-slate-900 dark:text-white">
                 Footwear &amp; Shoes Mart Dashboard
               </h2>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 uppercase font-mono">
-                Pakistani Sizes 6-11
+              <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 uppercase font-mono">
+                Pakistani Sizes 6 - 11 • Euro 40 - 44
               </span>
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400 font-sans">
-              جوتے، سینڈلز اور پشاوری چپل اسٹور — سائز وائز اسٹاک، بروکن سائز رن الرٹس اور برانڈ اینالیٹکس
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-sans">
+              جوتے، سینڈلز اور پشاوری چپل کاؤنٹر — سائز وائز اسٹاک، بروکن سائز رن الرٹس اور برانڈ اینالیٹکس
             </p>
           </div>
         </div>
@@ -79,14 +88,14 @@ const FootwearDashboard = ({ statsData, onAddProduct, onOpenPos }) => {
         <div className="flex items-center space-x-2 flex-shrink-0">
           <button
             onClick={onAddProduct}
-            className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl shadow-sm transition flex items-center space-x-1.5 active:scale-95"
+            className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center space-x-1.5 active:scale-95"
           >
-            <PlusCircle className="w-3.5 h-3.5" />
+            <PlusCircle className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
             <span>+ Add Shoe Model</span>
           </button>
           <button
             onClick={onOpenPos}
-            className="px-3.5 py-1.5 bg-slate-900 dark:bg-white text-white dark:text-slate-950 font-bold text-xs rounded-xl transition flex items-center space-x-1.5 active:scale-95"
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl shadow-md shadow-emerald-600/25 transition flex items-center space-x-1.5 active:scale-95"
           >
             <ShoppingBag className="w-3.5 h-3.5" />
             <span>Shoe Counter POS</span>
@@ -94,64 +103,102 @@ const FootwearDashboard = ({ statsData, onAddProduct, onOpenPos }) => {
         </div>
       </div>
 
-      {/* 4 Footwear Domain KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* 1. Pairs Sold Today */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-bold">
-            <span>Pairs Sold Today (جوڑے)</span>
-            <span className="text-base">👟</span>
+      {/* 4 High-Contrast KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* 1. Today's Sales (PKR) */}
+        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-600 via-emerald-600 to-emerald-700 text-white p-5 shadow-lg shadow-emerald-600/20 border border-emerald-500/30 flex flex-col justify-between min-h-[135px]">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-emerald-100">
+              Today's Sales (آج کی فروخت)
+            </span>
+            <div className="w-8 h-8 rounded-xl bg-white/20 backdrop-blur-xs flex items-center justify-center text-white">
+              <Banknote className="w-4 h-4" />
+            </div>
           </div>
-          <div className="text-2xl font-black text-slate-900 dark:text-white">
-            129 Pairs
-          </div>
-          <div className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
-            Avg Rs. 2,850 per pair
-          </div>
-        </div>
-
-        {/* 2. Top Selling Size */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-bold">
-            <span>Core Hot Size (سب سے تیز)</span>
-            <TrendingUp className="w-4 h-4 text-emerald-500" />
-          </div>
-          <div className="text-2xl font-black text-amber-600 dark:text-amber-400">
-            Size 8 &amp; 9
-          </div>
-          <div className="text-[11px] font-medium text-slate-500">
-            67% of total footwear demand
+          <div>
+            <div className="text-2xl sm:text-3xl font-black tracking-tight">
+              {formatCurrency(todaySales)}
+            </div>
+            <div className="flex items-center gap-1.5 mt-1 text-[11px] text-emerald-100 font-bold">
+              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-md bg-white/25 text-white">
+                <TrendingUp className="w-3 h-3" />
+                +14.2%
+              </span>
+              <span>vs yesterday</span>
+            </div>
           </div>
         </div>
 
-        {/* 3. Broken Size Alert */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-bold">
-            <span>Broken Size Runs (نامکمل سیٹ)</span>
-            <AlertTriangle className="w-4 h-4 text-rose-500" />
+        {/* 2. Net Profit (PKR) */}
+        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-xs flex flex-col justify-between min-h-[135px]">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Net Profit (خالص منافع)
+            </span>
+            <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/80 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+              <Sparkles className="w-4 h-4" />
+            </div>
           </div>
-          <div className="text-2xl font-black text-rose-600 dark:text-rose-400">
-            3 Models
-          </div>
-          <div className="text-[11px] font-medium text-rose-500">
-            Action needed to avoid dead stock
+          <div>
+            <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
+              {formatCurrency(netProfit)}
+            </div>
+            <div className="flex items-center gap-1.5 mt-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+              <span className="px-1.5 py-0.2 rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800">
+                32% Margin
+              </span>
+              <span className="text-slate-500 dark:text-slate-400 font-normal">Est. realized profit</span>
+            </div>
           </div>
         </div>
 
-        {/* 4. Total Footwear Inventory */}
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-1">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-bold">
-            <span>Stock on Shelves</span>
-            <Layers className="w-4 h-4 text-indigo-500" />
+        {/* 3. Pairs Sold */}
+        <div className="rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/80 p-5 shadow-xs flex flex-col justify-between min-h-[135px]">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-emerald-900 dark:text-emerald-300">
+              Pairs Sold (فروخت شدہ جوڑے)
+            </span>
+            <div className="w-8 h-8 rounded-xl bg-emerald-200/60 dark:bg-emerald-900/60 flex items-center justify-center text-lg">
+              👟
+            </div>
           </div>
-          <div className="text-2xl font-black text-slate-900 dark:text-white">
-            480 Pairs
+          <div>
+            <div className="text-2xl sm:text-3xl font-black text-emerald-950 dark:text-emerald-100 tracking-tight">
+              {pairsSold} Pairs
+            </div>
+            <div className="mt-1 text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+              Footwear pairs billed today
+            </div>
           </div>
-          <div className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
-            Estimated Cost: Rs. 840,000
+        </div>
+
+        {/* 4. Khata Balance (Outstanding) */}
+        <div className="rounded-2xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 p-5 shadow-xs flex flex-col justify-between min-h-[135px]">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-rose-900 dark:text-rose-300">
+              Khata Balance کھاتہ (باقی ادھار)
+            </span>
+            <div className="w-8 h-8 rounded-xl bg-rose-200/60 dark:bg-rose-900/50 flex items-center justify-center text-rose-700 dark:text-rose-300">
+              <BookOpen className="w-4 h-4" />
+            </div>
+          </div>
+          <div>
+            <div className="text-2xl sm:text-3xl font-black text-rose-950 dark:text-rose-100 tracking-tight">
+              {formatCurrency(khataBalance)}
+            </div>
+            <div className="mt-1 text-[11px] font-bold text-rose-800 dark:text-rose-300">
+              Live customer Udhar receivable
+            </div>
           </div>
         </div>
       </div>
+
+      {/* Color-Coded Timeframe Analytics Diagram (Today, Weekly, Monthly, Yearly) */}
+      <TimeframeAnalyticsDiagram
+        title="Footwear &amp; Shoes Cash Velocity Diagram"
+        urduTitle="جوتے اور چپل کاؤنٹر مالیاتی تجزیہ"
+        initialPeriod="today"
+      />
 
       {/* Two Column Grid: Size Matrix Breakdown & Broken Runs */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

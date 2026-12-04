@@ -63,7 +63,7 @@ const SecurityAuditTrail = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60 text-xs">
-              {auditLogs.length === 0 ? (
+              {(auditLogs || []).length === 0 ? (
                 <tr>
                   <td colSpan="5" className="py-12 text-center text-slate-500">
                     <ShieldAlert className="w-8 h-8 mx-auto mb-2 opacity-40 text-slate-400" />
@@ -71,17 +71,19 @@ const SecurityAuditTrail = ({
                   </td>
                 </tr>
               ) : (
-                auditLogs.map((log) => (
+                (auditLogs || []).map((log) => (
                   <tr key={log._id} className="hover:bg-slate-800/40 transition">
                     <td className="py-3 px-4 font-mono text-[11px] text-slate-400 whitespace-nowrap">
-                      {new Date(log.createdAt).toLocaleString('en-PK', {
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                        second: '2-digit',
-                      })}
+                      {log.createdAt && !isNaN(new Date(log.createdAt).getTime())
+                        ? new Date(log.createdAt).toLocaleString('en-PK', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            second: '2-digit',
+                          })
+                        : 'Recently'}
                     </td>
                     <td className="py-3 px-4">
                       <div className="font-bold text-white">{log.actorName || 'Naveed (Super Admin)'}</div>

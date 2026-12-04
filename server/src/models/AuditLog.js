@@ -13,7 +13,7 @@ const AuditLogSchema = new mongoose.Schema(
     },
     actorEmail: {
       type: String,
-      default: 'naveed@naveedpos.com',
+      default: 'web.naveedkhan@gmail.com',
     },
     action: {
       type: String,
@@ -29,6 +29,9 @@ const AuditLogSchema = new mongoose.Schema(
         'DATA_PURGED',
         'BROADCAST_PUBLISHED',
         'BROADCAST_DELETED',
+        'PLATFORM_SETTINGS_UPDATED',
+        'STORE_ACCESS_APPROVED',
+        'STORE_ACCESS_REVOKED',
       ],
     },
     targetTenantId: {

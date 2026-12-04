@@ -1,8 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Modal from '../common/Modal';
+import BarcodeCameraModal from '../common/BarcodeCameraModal';
 import ProductImageUploader from '../common/ProductImageUploader';
+import IndustryProductFields from '../products/IndustryProductFields';
+import {
+  VERTICAL_CONFIGS,
+  normalizeBusinessType,
+  getVerticalConfig,
+  generateVerticalSku,
+} from '../../config/businessVerticals';
 import { formatCurrency } from '../../utils/currency';
 import { useAuth } from '../../context/AuthContext';
+import { parseBarcodePayload, playScanBeep, useBarcodeScanner } from '../../utils/barcodeScanner';
 import {
   AlertCircle,
   Percent,
@@ -13,42 +22,110 @@ import {
   Layers,
   ShoppingBag,
   Sparkles,
+  Pill,
+  Shirt,
+  Calendar,
+  Package,
+  Camera,
+  Barcode,
+  CheckCircle2,
+  X,
 } from 'lucide-react';
 
-const INDUSTRY_PRESETS = [
-  { id: 'GENERAL_STORE', label: 'General Store', icon: '🏬', defaultCat: 'General Retail' },
-  { id: 'FOOTWEAR', label: 'Shoes / Footwear', icon: '👟', defaultCat: 'Footwear' },
-  { id: 'GARMENTS', label: 'Garments & Apparel', icon: '👕', defaultCat: 'Garments' },
-  { id: 'PERFUME', label: 'Perfumes & Scents', icon: '🧴', defaultCat: 'Fragrances' },
-];
+export const INDUSTRY_PRESETS = Object.values(VERTICAL_CONFIGS);
+
+export const generateBusinessSku = (bType = 'GRO') => generateVerticalSku(bType);
 
 const VARIANT_PRESETS = {
   FOOTWEAR: {
-    sizes: ['6', '7', '8', '9', '10', '11', '40', '41', '42', '43', '44'],
-    colors: ['Black', 'Brown', 'Tan', 'White', 'Navy'],
+    sizes: ['6', '7', '8', '9', '10', '11', '12', '13', '39', '40', '41', '42', '43', '44', '45', '46', '47', '48'],
+    colors: ['Black', 'Brown', 'Tan', 'Camel', 'Navy', 'White', 'Grey', 'Maroon', 'Olive'],
     sizeLabel: 'Shoe Size',
+    colorLabel: 'Color',
   },
   GARMENTS: {
     sizes: ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'],
     colors: ['Black', 'White', 'Navy', 'Grey', 'Red', 'Blue'],
     sizeLabel: 'Garment Size',
+    colorLabel: 'Color',
   },
   PERFUME: {
-    sizes: ['30ml', '50ml', '100ml', '125ml', '200ml'],
-    colors: ['EDP', 'EDT', 'Parfum', 'Attar / Oil', 'Body Spray'],
-    sizeLabel: 'Bottle Volume',
+    sizes: ['3ml', '6ml', '12ml', '50ml', '100ml', '1/4 Tola', '1/2 Tola', '1 Tola'],
+    colors: ['Attar / Oil', 'EDP Spray', 'EDT Spray', 'Body Spray', 'Pure Oud'],
+    sizeLabel: 'Volume (ملی لیٹر و تولہ)',
     colorLabel: 'Fragrance Type',
+  },
+  COSMETICS: {
+    sizes: ['15ml', '30ml', '50ml', '100ml', '150ml', 'Standard', 'Palette', 'Full Size'],
+    colors: ['Fair 01', 'Ivory 02', 'Beige 03', 'Natural Sand', 'Warm Honey', 'Ruby Red 205', 'Nude Rose', 'Velvet Plum'],
+    sizeLabel: 'Volume / Size (ml/g)',
+    colorLabel: 'Shade / Color',
+  },
+  RESTAURANT_CAFE: {
+    sizes: ['Single', 'Double', 'Regular', 'Medium', 'Large', 'Half', 'Full'],
+    colors: ['Spicy', 'Mild', 'Extra Cheese', 'No Mayo', 'Desi Ghee', 'Special'],
+    sizeLabel: 'Portion / Serving Size',
+    colorLabel: 'Taste / Style',
+  },
+  PHARMACY: {
+    sizes: ['10s Strip', '20s Box', '30s Box', '100s Box', '60ml', '120ml', 'Loose Tablet'],
+    colors: ['500mg', '250mg', '1000mg', '10mg', '20mg', '40mg', '100ml', 'Standard'],
+    sizeLabel: 'Pack Type / Unit',
+    colorLabel: 'Dosage / Strength',
+  },
+  WHOLESALE: {
+    sizes: ['Carton (Master Pack)', 'Half Carton', 'Outer Box', 'Single Piece / Unit', 'Shrink Wrap Pack', 'Bundle'],
+    colors: ['Standard Wholesale', 'Party A Rate', 'Party B Rate', 'Retail Rate', 'Export Pack'],
+    sizeLabel: 'Packing Unit',
+    colorLabel: 'Pricing / Pack Grade',
+  },
+  SUPERMARKET: {
+    sizes: ['Small', 'Medium', 'Large', 'Family Pack', '1kg', '5kg', '500g', '250g'],
+    colors: ['Standard', 'Economy', 'Premium', 'Organic'],
+    sizeLabel: 'Size / Pack',
+    colorLabel: 'Variant / Grade',
   },
   GENERAL_STORE: {
     sizes: ['Small', 'Medium', 'Large', 'Family Pack', '1kg', '5kg'],
     colors: ['Standard', 'Red', 'Blue', 'Green'],
     sizeLabel: 'Size / Pack',
+    colorLabel: 'Color / Type',
   },
 };
 
-const ProductModal = ({ isOpen, onClose, onSave, product, categories = [] }) => {
-  const { planLimits } = useAuth();
+const ProductModal = ({
+  isOpen,
+  onClose,
+  onSave,
+  product,
+  categories = [],
+  initialBarcode = '',
+  initialData = null,
+}) => {
+  const { user, planLimits, businessType: authBusinessType } = useAuth();
   const allowFractionalUnits = planLimits?.allowFractionalUnits ?? true;
+  const storeDefaultBusinessType = useMemo(() => {
+    const raw =
+      user?.businessType ||
+      user?.tenant?.businessType ||
+      authBusinessType ||
+      localStorage.getItem('naveedpos_business_type') ||
+      'SUPERMARKET';
+    return normalizeBusinessType(raw);
+  }, [user, authBusinessType]);
+
+  const displayBarcode = useMemo(() => {
+    if (typeof initialBarcode === 'string' && initialBarcode.trim()) {
+      return initialBarcode.trim();
+    }
+    if (typeof initialData?.barcode === 'string' && initialData.barcode.trim()) {
+      return initialData.barcode.trim();
+    }
+    if (typeof initialData?.sku === 'string' && initialData.sku.trim()) {
+      return initialData.sku.trim();
+    }
+    return '';
+  }, [initialBarcode, initialData]);
 
   const [formData, setFormData] = useState({
     title: '',
@@ -63,15 +140,50 @@ const ProductModal = ({ isOpen, onClose, onSave, product, categories = [] }) => 
     stock: '',
     lowStockAlert: '5',
     minStockAlert: '5',
-    businessType: 'GENERAL_STORE',
+    businessType: storeDefaultBusinessType,
     unitType: 'piece',
     allowFractional: false,
     cartonSize: '1',
     cartonPrice: '',
     description: '',
+    brand: '',
+    manufacturer: '',
+    shade: '',
+    genericName: '',
+    strength: '',
+    packType: 'Box',
+    batchNumber: '',
+    expiryDate: '',
+    stripsPerBox: '10',
+    tabletsPerStrip: '10',
+    stripPrice: '',
+    loosePrice: '',
+    boxPrice: '',
+    maxDiscountPercent: '0',
+    piecesPerCarton: '24',
+    wholesalePrice: '',
+    retailPrice: '',
+    wholesalePiecePrice: '',
+    minOrderQty: '1',
+    articleCode: '',
+    color: '',
+    soleMaterial: '',
+    genderFit: 'Men',
+    fabric: '',
+    piecesSet: 'Stitched 1-Piece',
+    fragranceType: 'Attar / Concentrated Oil',
+    scentNotes: '',
+    volumeWeight: '',
+    portionSize: 'Regular',
+    kitchenStation: 'Main Kitchen',
+    prepTimeMinutes: '15',
+    kitchenNote: '',
+    isAvailable: true,
   });
 
   const [variants, setVariants] = useState([]);
+  const [servingOptions, setServingOptions] = useState([]);
+  const [addons, setAddons] = useState([]);
   const [newVariant, setNewVariant] = useState({
     size: '',
     color: '',
@@ -81,71 +193,180 @@ const ProductModal = ({ isOpen, onClose, onSave, product, categories = [] }) => 
   });
   const [showVariantSection, setShowVariantSection] = useState(false);
   const [imageUrl, setImageUrl] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [isCameraScannerOpen, setIsCameraScannerOpen] = useState(false);
+  const [scanConfirmation, setScanConfirmation] = useState(null);
 
+  const prevIsOpenRef = useRef(false);
+  const prevInitialBarcodeRef = useRef(initialBarcode);
+  const prevProductRef = useRef(product);
+
+  // Sync state when product prop changes or modal opens
   useEffect(() => {
-    if (product) {
-      const bType = (product.businessType || 'GENERAL_STORE').toUpperCase();
-      const prodTitle = product.name || product.title || '';
-      const prodBarcode = product.barcode || product.sku || '';
-      const prodPrice = (product.salePrice ?? product.price ?? '')?.toString();
-      const prodStock = (product.stock ?? product.stockQuantity ?? '')?.toString();
-      const prodAlert = (product.minStockAlert ?? product.lowStockAlert ?? product.lowStockThreshold ?? '5')?.toString();
+    const justOpened = isOpen && !prevIsOpenRef.current;
+    const initialBarcodeChanged =
+      initialBarcode &&
+      typeof initialBarcode === 'string' &&
+      initialBarcode.trim() !== '' &&
+      initialBarcode !== prevInitialBarcodeRef.current;
+    const productChanged = product !== prevProductRef.current;
 
-      setFormData({
-        title: prodTitle,
-        name: prodTitle,
-        sku: prodBarcode,
-        barcode: prodBarcode,
-        category: product.category || '',
-        price: prodPrice,
-        salePrice: prodPrice,
-        costPrice: product.costPrice?.toString() || '',
-        stockQuantity: prodStock,
-        stock: prodStock,
-        lowStockAlert: prodAlert,
-        minStockAlert: prodAlert,
-        businessType: bType,
-        unitType: product.unitType || 'piece',
-        allowFractional: Boolean(product.allowFractional),
-        cartonSize: product.cartonSize?.toString() || '1',
-        cartonPrice: product.cartonPrice?.toString() || '',
-        description: product.description || '',
-      });
+    prevIsOpenRef.current = isOpen;
+    prevInitialBarcodeRef.current = initialBarcode;
+    prevProductRef.current = product;
 
-      const prodVariants = Array.isArray(product.variants) ? product.variants : [];
-      setVariants(prodVariants);
-      setShowVariantSection(prodVariants.length > 0 || ['FOOTWEAR', 'GARMENTS', 'PERFUME'].includes(bType));
-      setImageUrl(product.image || product.imageUrl || '');
-    } else {
-      setFormData({
-        title: '',
-        name: '',
-        sku: '',
-        barcode: '',
-        category: Array.isArray(categories) && categories.length > 0 && categories[0] !== 'All' ? categories[0] : 'General Retail',
-        price: '',
-        salePrice: '',
-        costPrice: '',
-        stockQuantity: '10',
-        stock: '10',
-        lowStockAlert: '5',
-        minStockAlert: '5',
-        businessType: 'GENERAL_STORE',
-        unitType: 'piece',
-        allowFractional: false,
-        cartonSize: '1',
-        cartonPrice: '',
-        description: '',
-      });
-      setVariants([]);
-      setShowVariantSection(false);
-      setImageUrl('');
+    if (justOpened || initialBarcodeChanged || productChanged) {
+      setScanConfirmation(null);
+      if (product) {
+        const prodBarcode = product.barcode || product.sku || '';
+        const prodPrice = product.salePrice !== undefined ? product.salePrice : product.price;
+        const prodStock = product.stock !== undefined ? product.stock : product.stockQuantity;
+        const bType = normalizeBusinessType(product.businessType || storeDefaultBusinessType);
+        const vertCfg = getVerticalConfig(bType);
+
+        setFormData({
+          title: product.title || product.name || '',
+          name: product.name || product.title || '',
+          sku: prodBarcode,
+          barcode: prodBarcode,
+          category: product.category || vertCfg.defaultCat || 'General',
+          price: prodPrice !== undefined ? String(prodPrice) : '',
+          salePrice: prodPrice !== undefined ? String(prodPrice) : '',
+          costPrice: product.costPrice !== undefined ? String(product.costPrice) : '',
+          stockQuantity: prodStock !== undefined ? String(prodStock) : '0',
+          stock: prodStock !== undefined ? String(prodStock) : '0',
+          lowStockAlert: String(product.lowStockAlert ?? product.minStockAlert ?? '5'),
+          minStockAlert: String(product.minStockAlert ?? product.lowStockAlert ?? '5'),
+          businessType: bType,
+          unitType: product.unitType || vertCfg.defaultUnit || 'piece',
+          allowFractional: Boolean(product.allowFractional),
+          cartonSize: String(product.cartonSize || 1),
+          cartonPrice: product.cartonPrice !== undefined ? String(product.cartonPrice) : '',
+          description: product.description || '',
+          brand: product.brand || '',
+          manufacturer: product.manufacturer || product.brand || '',
+          shade: product.shade || '',
+          genericName: product.genericName || product.formulaName || '',
+          strength: product.strength || '',
+          packType: product.packType || 'Box',
+          batchNumber: product.batchNumber || '',
+          expiryDate: product.expiryDate ? String(product.expiryDate).slice(0, 10) : '',
+          stripsPerBox: String(product.stripsPerBox || 10),
+          tabletsPerStrip: String(product.tabletsPerStrip || 10),
+          stripPrice: product.stripPrice !== undefined ? String(product.stripPrice) : '',
+          loosePrice: product.loosePrice !== undefined ? String(product.loosePrice) : '',
+          boxPrice: product.boxPrice !== undefined ? String(product.boxPrice) : '',
+          maxDiscountPercent: String(product.maxDiscountPercent || 0),
+          piecesPerCarton: String(product.piecesPerCarton || product.cartonSize || 24),
+          wholesalePrice: product.wholesalePrice !== undefined ? String(product.wholesalePrice) : '',
+          retailPrice: product.retailPrice !== undefined ? String(product.retailPrice) : '',
+          wholesalePiecePrice: product.wholesalePiecePrice !== undefined ? String(product.wholesalePiecePrice) : '',
+          minOrderQty: String(product.minOrderQty || 1),
+          articleCode: product.articleCode || '',
+          color: product.color || '',
+          soleMaterial: product.soleMaterial || '',
+          genderFit: product.genderFit || 'Men',
+          fabric: product.fabric || '',
+          piecesSet: product.piecesSet || 'Stitched 1-Piece',
+          fragranceType: product.fragranceType || 'Attar / Concentrated Oil',
+          scentNotes: product.scentNotes || '',
+          volumeWeight: product.volumeWeight || '',
+          portionSize: product.portionSize || 'Regular',
+          kitchenStation: product.kitchenStation || 'Main Kitchen',
+          prepTimeMinutes: String(product.prepTimeMinutes || 15),
+          kitchenNote: product.kitchenNote || '',
+          isAvailable: product.isAvailable !== false,
+        });
+
+        const prodVariants = Array.isArray(product.variants) ? product.variants : [];
+        setVariants(prodVariants);
+        setServingOptions(Array.isArray(product.servingOptions) ? product.servingOptions : []);
+        setAddons(Array.isArray(product.addons) ? product.addons : []);
+        setShowVariantSection(prodVariants.length > 0 && !['FOOTWEAR', 'GARMENTS', 'PERFUME', 'COSMETICS'].includes(bType));
+        setImageUrl(product.image || product.imageUrl || '');
+      } else {
+        const defaultBType = storeDefaultBusinessType;
+        const defaultPreset = getVerticalConfig(defaultBType);
+        const initialSku = displayBarcode || generateBusinessSku(defaultBType);
+
+        setFormData((prev) => ({
+          title: initialBarcodeChanged ? prev.title : '',
+          name: initialBarcodeChanged ? prev.name : '',
+          sku: initialSku,
+          barcode: initialSku,
+          category: defaultPreset?.defaultCat || 'General',
+          price: initialBarcodeChanged ? prev.price : '',
+          salePrice: initialBarcodeChanged ? prev.salePrice : '',
+          costPrice: initialBarcodeChanged ? prev.costPrice : '',
+          stockQuantity:
+            defaultBType === 'WHOLESALE'
+              ? '120'
+              : defaultBType === 'RESTAURANT_CAFE'
+              ? '100'
+              : '20',
+          stock:
+            defaultBType === 'WHOLESALE'
+              ? '120'
+              : defaultBType === 'RESTAURANT_CAFE'
+              ? '100'
+              : '20',
+          lowStockAlert: '5',
+          minStockAlert: '5',
+          businessType: defaultBType,
+          unitType: defaultPreset?.defaultUnit || 'piece',
+          allowFractional: defaultBType === 'SUPERMARKET',
+          cartonSize: '1',
+          cartonPrice: '',
+          description: initialBarcodeChanged ? prev.description : '',
+          brand: initialBarcodeChanged ? prev.brand : '',
+          manufacturer: initialBarcodeChanged ? prev.manufacturer : '',
+          shade: initialBarcodeChanged ? prev.shade : '',
+          genericName: initialBarcodeChanged ? prev.genericName : '',
+          strength: initialBarcodeChanged ? prev.strength : '',
+          packType: 'Box',
+          batchNumber:
+            (typeof initialData?.batchNumber === 'string' ? initialData.batchNumber : '') ||
+            (defaultBType === 'PHARMACY'
+              ? `B-${new Date().getFullYear().toString().slice(-2)}${Math.floor(100 + Math.random() * 900)}`
+              : ''),
+          expiryDate: typeof initialData?.expiryDate === 'string' ? initialData.expiryDate : '',
+          stripsPerBox: '10',
+          tabletsPerStrip: '10',
+          stripPrice: '',
+          loosePrice: '',
+          boxPrice: '',
+          maxDiscountPercent: '0',
+          piecesPerCarton: '24',
+          wholesalePrice: '',
+          retailPrice: '',
+          wholesalePiecePrice: '',
+          minOrderQty: '1',
+          articleCode: `${defaultPreset?.prefix || 'ITM'}-${Math.floor(100 + Math.random() * 900)}`,
+          color: defaultBType === 'FOOTWEAR' ? 'Black' : defaultBType === 'GARMENTS' ? 'Navy' : '',
+          soleMaterial: '',
+          genderFit: 'Men',
+          fabric: defaultBType === 'GARMENTS' ? 'Lawn / Summer' : '',
+          piecesSet: 'Stitched 1-Piece',
+          fragranceType: 'Attar / Concentrated Oil',
+          scentNotes: '',
+          volumeWeight: '',
+          portionSize: 'Regular',
+          kitchenStation: 'Main Kitchen',
+          prepTimeMinutes: '15',
+          kitchenNote: '',
+          isAvailable: true,
+        }));
+        setVariants([]);
+        setServingOptions(defaultBType === 'RESTAURANT_CAFE' ? [{ name: 'Regular', price: 0, costPrice: 0 }] : []);
+        setAddons([]);
+        setShowVariantSection(false);
+        setImageUrl('');
+      }
+      setNewVariant({ size: '', color: '', sku: '', price: '', stockQuantity: '' });
+      setErrorMsg('');
     }
-    setNewVariant({ size: '', color: '', sku: '', price: '', stockQuantity: '' });
-    setErrorMsg('');
-  }, [product, isOpen, categories]);
+  }, [product, isOpen, categories, storeDefaultBusinessType, displayBarcode, initialData, initialBarcode]);
 
   const priceNum = parseFloat(formData.price || formData.salePrice) || 0;
   const costNum = parseFloat(formData.costPrice) || 0;
@@ -153,9 +374,9 @@ const ProductModal = ({ isOpen, onClose, onSave, product, categories = [] }) => 
   const marginPct = priceNum > 0 ? ((profit / priceNum) * 100).toFixed(1) : 0;
 
   const handleChange = (e) => {
-    const { name, value } = e.target;
+    const { name, value, type, checked } = e.target;
     setFormData((prev) => {
-      const next = { ...prev, [name]: value };
+      const next = { ...prev, [name]: type === 'checkbox' ? checked : value };
       if (name === 'title') next.name = value;
       if (name === 'name') next.title = value;
       if (name === 'sku') next.barcode = value;
@@ -166,43 +387,117 @@ const ProductModal = ({ isOpen, onClose, onSave, product, categories = [] }) => 
       if (name === 'stock') next.stockQuantity = value;
       if (name === 'lowStockAlert') next.minStockAlert = value;
       if (name === 'minStockAlert') next.lowStockAlert = value;
+
+      // Auto-compute pharmacy strip/loose rates from box price
+      if (next.businessType === 'PHARMACY' && (name === 'price' || name === 'stripsPerBox' || name === 'tabletsPerStrip')) {
+        const boxP = parseFloat(next.price) || 0;
+        const strips = parseInt(next.stripsPerBox, 10) || 1;
+        const tabs = parseInt(next.tabletsPerStrip, 10) || 1;
+        if (boxP > 0) {
+          if (!next.stripPrice || parseFloat(next.stripPrice) === 0 || name === 'price') {
+            next.stripPrice = String(Math.round(boxP / strips));
+          }
+          if (!next.loosePrice || parseFloat(next.loosePrice) === 0 || name === 'price') {
+            next.loosePrice = String(Math.round((boxP / (strips * tabs)) * 100) / 100);
+          }
+        }
+      }
+
+      // Auto-compute wholesale piece rate from carton wholesale price
+      if (next.businessType === 'WHOLESALE' && (name === 'wholesalePrice' || name === 'piecesPerCarton')) {
+        const ctnP = parseFloat(next.wholesalePrice) || 0;
+        const pcs = parseInt(next.piecesPerCarton, 10) || 1;
+        if (ctnP > 0 && pcs > 0) {
+          next.wholesalePiecePrice = String(Math.round((ctnP / pcs) * 100) / 100);
+          if (!next.price || parseFloat(next.price) === 0) {
+            next.price = next.wholesalePiecePrice;
+            next.salePrice = next.wholesalePiecePrice;
+          }
+        }
+      }
+
       return next;
     });
   };
 
-  const handleSelectIndustry = (type) => {
-    const preset = INDUSTRY_PRESETS.find((p) => p.id === type);
+  const handleGenerateSku = () => {
+    const newSku = generateBusinessSku(formData.businessType);
     setFormData((prev) => ({
       ...prev,
-      businessType: type,
-      category: prev.category === 'General Retail' || !prev.category ? (preset?.defaultCat || 'General') : prev.category,
+      sku: newSku,
+      barcode: newSku,
     }));
-    if (['FOOTWEAR', 'GARMENTS', 'PERFUME'].includes(type)) {
-      setShowVariantSection(true);
-    }
   };
+
+  // Universal Barcode / QR Scan Handler (Live Camera & USB / Bluetooth hardware wedge)
+  const handleScanDetected = useCallback((scannedCode, parsedPayload) => {
+    if (!scannedCode) return;
+    let codeStr = '';
+    if (typeof scannedCode === 'string') {
+      codeStr = scannedCode.trim();
+    } else if (typeof scannedCode === 'object' && scannedCode?.barcode && typeof scannedCode.barcode === 'string') {
+      codeStr = scannedCode.barcode.trim();
+    } else {
+      return;
+    }
+    if (!codeStr) return;
+
+    const parsed = parsedPayload || parseBarcodePayload(codeStr);
+    const resolvedBarcode = (parsed.barcode || codeStr).trim();
+
+    // Play crisp POS scanner Beep
+    playScanBeep();
+
+    setScanConfirmation({
+      code: resolvedBarcode,
+      hasExpiry: !!parsed.expiryDate,
+      hasBatch: !!parsed.batchNumber,
+    });
+    setTimeout(() => {
+      setScanConfirmation((prev) => (prev?.code === resolvedBarcode ? null : prev));
+    }, 4500);
+
+    setFormData((prev) => {
+      const next = {
+        ...prev,
+        sku: resolvedBarcode,
+        barcode: resolvedBarcode,
+      };
+      if (parsed.batchNumber) {
+        next.batchNumber = parsed.batchNumber;
+      }
+      if (parsed.expiryDate) {
+        next.expiryDate = parsed.expiryDate;
+      }
+      return next;
+    });
+  }, []);
+
+  // Hardware USB / Bluetooth Scanner Listener inside ProductModal
+  useBarcodeScanner(handleScanDetected, {
+    enabled: isOpen && !isCameraScannerOpen,
+  });
 
   const handleAddVariant = () => {
     if (!newVariant.size && !newVariant.color) {
-      setErrorMsg('Please specify at least a size or color/type for this variant.');
+      setErrorMsg('Please specify at least a Size or Color for the variant.');
       return;
     }
-    setErrorMsg('');
-    const cleanSize = (newVariant.size || '').trim();
-    const cleanColor = (newVariant.color || '').trim();
+
+    const varPrice = parseFloat(newVariant.price) || priceNum;
+    const varStock = parseInt(newVariant.stockQuantity, 10) || 0;
     const baseSku = formData.sku || formData.barcode || 'ITM';
+    const cleanSize = (newVariant.size || 'STD').replace(/[^a-zA-Z0-9]/g, '');
+    const cleanColor = (newVariant.color || '').replace(/[^a-zA-Z0-9]/g, '');
     const autoSku =
       newVariant.sku.trim() ||
-      `${baseSku}-${cleanSize}-${cleanColor}`.replace(/[^a-zA-Z0-9-]/g, '-').toUpperCase();
-
-    const varStock = newVariant.stockQuantity ? Number(newVariant.stockQuantity) : Number(formData.stockQuantity || 10);
-    const varPrice = newVariant.price ? Number(newVariant.price) : Number(formData.price || 0);
+      `${baseSku}-${cleanSize}${cleanColor ? `-${cleanColor}` : ''}`.toUpperCase();
 
     setVariants((prev) => [
       ...prev,
       {
-        size: cleanSize,
-        color: cleanColor,
+        size: newVariant.size.trim(),
+        color: newVariant.color.trim(),
         sku: autoSku.toUpperCase(),
         stock: varStock,
         stockQuantity: varStock,
@@ -219,29 +514,83 @@ const ProductModal = ({ isOpen, onClose, onSave, product, categories = [] }) => 
     setVariants((prev) => prev.filter((_, idx) => idx !== index));
   };
 
+  const handleUpdateVariantField = (index, field, value) => {
+    setVariants((prev) =>
+      prev.map((v, idx) => {
+        if (idx !== index) return v;
+        if (field === 'price') {
+          const num = parseFloat(value);
+          const resolved = value === '' ? '' : (isNaN(num) ? 0 : num);
+          return { ...v, price: resolved, salePrice: resolved };
+        }
+        if (field === 'stockQuantity') {
+          const qty = Math.max(0, parseInt(value, 10) || 0);
+          return { ...v, stock: qty, stockQuantity: qty };
+        }
+        return { ...v, [field]: value };
+      })
+    );
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
 
-    const titleVal = formData.title || formData.name;
-    const skuVal = formData.sku || formData.barcode;
-    const priceVal = formData.price || formData.salePrice;
+    const titleVal = (formData.title || formData.name || '').trim();
+    const skuVal = (formData.sku || formData.barcode || '').trim().toUpperCase();
+    const variantPositivePrices = (Array.isArray(variants) ? variants : [])
+      .map((v) => parseFloat(v.salePrice !== undefined && v.salePrice !== '' ? v.salePrice : v.price))
+      .filter((n) => !isNaN(n) && n > 0);
+    const servingPositivePrices = (Array.isArray(servingOptions) ? servingOptions : [])
+      .map((s) => parseFloat(s.price))
+      .filter((n) => !isNaN(n) && n > 0);
+    const rawPriceVal = parseFloat(formData.price || formData.salePrice || formData.wholesalePiecePrice);
+    const priceVal =
+      !isNaN(rawPriceVal) && rawPriceVal > 0
+        ? rawPriceVal
+        : variantPositivePrices.length > 0
+        ? Math.min(...variantPositivePrices)
+        : servingPositivePrices.length > 0
+        ? Math.min(...servingPositivePrices)
+        : NaN;
 
-    if (!titleVal || !skuVal || !formData.category || !priceVal) {
-      setErrorMsg('Please fill in all required fields (Product Name, SKU/Barcode, Category, Price).');
+    if (!titleVal || !skuVal || !formData.category || isNaN(priceVal) || priceVal <= 0) {
+      setErrorMsg('Please fill in required fields (Product Name, SKU/Barcode, Category, and a Price > 0 or per-size/portion prices).');
       return;
     }
+
+    const normalizedVariantsForSave = (Array.isArray(variants) ? variants : []).map((v) => {
+      const vp = parseFloat(v.salePrice !== undefined && v.salePrice !== '' ? v.salePrice : v.price);
+      const resolvedP = !isNaN(vp) && vp > 0 ? vp : priceVal;
+      const vc = parseFloat(v.costPrice);
+      const resolvedC = !isNaN(vc) && vc > 0 ? vc : (parseFloat(formData.costPrice) || 0);
+      const vs = parseInt(v.stock !== undefined ? v.stock : v.stockQuantity, 10) || 0;
+      return {
+        ...v,
+        price: resolvedP,
+        salePrice: resolvedP,
+        costPrice: resolvedC,
+        stock: vs,
+        stockQuantity: vs,
+      };
+    });
 
     setIsSubmitting(true);
     try {
       const data = new FormData();
       Object.keys(formData).forEach((key) => {
-        data.append(key, formData[key]);
+        if (key === 'price' || key === 'salePrice') {
+          data.append(key, String(priceVal));
+        } else {
+          data.append(key, formData[key]);
+        }
       });
       if (imageUrl) {
         data.append('image', imageUrl);
       }
-      data.append('variants', JSON.stringify(variants));
+      data.append('variants', JSON.stringify(normalizedVariantsForSave));
+      data.append('servingOptions', JSON.stringify(Array.isArray(servingOptions) ? servingOptions : []));
+      data.append('addons', JSON.stringify(Array.isArray(addons) ? addons : []));
 
       await onSave(data, product?._id);
       onClose();
@@ -253,15 +602,40 @@ const ProductModal = ({ isOpen, onClose, onSave, product, categories = [] }) => 
   };
 
   const currentPresets = VARIANT_PRESETS[formData.businessType] || VARIANT_PRESETS.GENERAL_STORE;
+  const currentIndustry = getVerticalConfig(formData.businessType);
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={product ? 'Edit Product' : 'Add New Inventory Item'}
+      title={
+        product
+          ? `Edit ${currentIndustry.label} Item`
+          : displayBarcode
+          ? `⚡ New Barcode Scanned — Add to Catalog Once`
+          : `Add ${currentIndustry.label} Item`
+      }
+      subtitle={
+        displayBarcode
+          ? `Scanned code "${displayBarcode}" detected. Enter details once to enable instant barcode scanning.`
+          : `Industry configured for ${currentIndustry.label}`
+      }
       maxWidth="max-w-2xl"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
+        {Boolean(displayBarcode) && !product && (
+          <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded-xl flex items-center justify-between text-xs text-amber-900 dark:text-amber-200 animate-fadeIn">
+            <div className="flex items-center gap-2">
+              <Barcode className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+              <span>
+                New Barcode: <strong className="font-mono">{displayBarcode}</strong> pre-filled below.
+              </span>
+            </div>
+            <span className="text-[10px] font-black uppercase tracking-wider bg-amber-200 dark:bg-amber-900/60 px-2 py-0.5 rounded text-amber-800 dark:text-amber-200">
+              One-Time Setup
+            </span>
+          </div>
+        )}
         {errorMsg && (
           <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/50 rounded-xl flex items-center text-xs text-red-700 dark:text-red-300 font-medium">
             <AlertCircle className="w-4 h-4 mr-2 flex-shrink-0" />
@@ -269,72 +643,119 @@ const ProductModal = ({ isOpen, onClose, onSave, product, categories = [] }) => 
           </div>
         )}
 
-        {/* Multi-Industry Business Selector Tabs */}
-        <div>
-          <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-            Industry / Store Category
-          </label>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {INDUSTRY_PRESETS.map((preset) => {
-              const active = formData.businessType === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => handleSelectIndustry(preset.id)}
-                  className={`p-2.5 rounded-xl border text-xs font-bold transition flex items-center space-x-2 ${
-                    active
-                      ? 'border-brand-500 bg-brand-500/10 text-brand-600 dark:text-brand-400 ring-2 ring-brand-500/30'
-                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-850 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700'
-                  }`}
-                >
-                  <span className="text-base">{preset.icon}</span>
-                  <span className="truncate">{preset.label}</span>
-                </button>
-              );
-            })}
+        {/* 1. Active Store Format Indicator Pill */}
+        <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-slate-50 to-emerald-50/40 dark:from-slate-800/80 dark:to-emerald-950/20 border border-emerald-200/80 dark:border-emerald-800/60 text-xs shadow-xs">
+          <div className="flex items-center space-x-2">
+            <span className="text-xl">{currentIndustry.icon}</span>
+            <div>
+              <span className="font-black text-slate-800 dark:text-slate-100 block">
+                {currentIndustry.label} Catalog
+              </span>
+              <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                Default SKU Prefix: <strong className="text-emerald-600 dark:text-emerald-400 font-mono">{currentIndustry.prefix}-</strong>
+              </span>
+            </div>
           </div>
+          <span className="text-[10px] font-mono font-black px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700">
+            PREFIX: {currentIndustry.prefix}-
+          </span>
         </div>
 
+        {/* 2. Product Title, SKU, and Category */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {/* Product Name / Title */}
           <div className="sm:col-span-2">
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-              Product Name *
+              {currentIndustry.titleLabel}
             </label>
             <input
               type="text"
               name="title"
               value={formData.title}
               onChange={handleChange}
-              placeholder={
-                formData.businessType === 'FOOTWEAR'
-                  ? 'e.g. Leather Oxford Shoes'
-                  : formData.businessType === 'GARMENTS'
-                  ? 'e.g. Cotton Polo T-Shirt'
-                  : formData.businessType === 'PERFUME'
-                  ? 'e.g. Oudh Al-Mubarak EDP 100ml'
-                  : 'e.g. Tapal Danedar Tea 450g'
-              }
+              placeholder={currentIndustry.titlePlaceholder}
               required
-              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-brand-500 text-slate-900 dark:text-white"
+              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-white"
             />
           </div>
 
           {/* SKU / Barcode */}
           <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-              SKU / Barcode *
-            </label>
-            <input
-              type="text"
-              name="sku"
-              value={formData.sku}
-              onChange={handleChange}
-              placeholder="e.g. FTW-1001 or 89640001"
-              required
-              className="w-full px-3 py-2 text-sm font-mono uppercase bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-brand-500 text-slate-900 dark:text-white"
-            />
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                SKU / Barcode *
+              </label>
+              <div className="flex items-center space-x-2">
+                <button
+                  type="button"
+                  onClick={() => setIsCameraScannerOpen(true)}
+                  className="text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline flex items-center gap-1 bg-sky-50 dark:bg-sky-950/40 px-2 py-0.5 rounded-lg border border-sky-200 dark:border-sky-800"
+                  title="Scan physical Barcode / QR with Camera"
+                >
+                  <Camera className="w-3 h-3" />
+                  Scan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleGenerateSku()}
+                  className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-0.5"
+                  title={`Generate new ${currentIndustry.prefix} SKU`}
+                >
+                  <Sparkles className="w-3 h-3" />
+                  Auto-generate
+                </button>
+              </div>
+            </div>
+            <div className="relative">
+              <input
+                type="text"
+                name="sku"
+                value={formData.sku}
+                onChange={handleChange}
+                placeholder={`e.g. ${currentIndustry.prefix}-1024 or scan barcode`}
+                required
+                className="w-full pl-3 pr-10 py-2 text-sm font-mono uppercase bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-white font-bold"
+              />
+              <button
+                type="button"
+                onClick={() => setIsCameraScannerOpen(true)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition"
+                title="Scan Barcode / QR with Camera"
+              >
+                <Barcode className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Live Scanned Barcode Visual Confirmation Banner */}
+            {scanConfirmation && (
+              <div className="mt-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-between text-[11px] font-bold animate-fadeIn">
+                <div className="flex items-center space-x-1.5 truncate">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
+                  <span className="text-[10px]">Scanned:</span>
+                  <span className="font-mono font-black text-slate-900 dark:text-white bg-emerald-50 dark:bg-slate-900 px-1 py-0.5 rounded border border-emerald-500/30">
+                    {scanConfirmation.code}
+                  </span>
+                  {scanConfirmation.hasExpiry && (
+                    <span className="text-[9px] bg-cyan-950/80 text-cyan-300 px-1.5 py-0.2 rounded border border-cyan-700/50">
+                      +Expiry
+                    </span>
+                  )}
+                  {scanConfirmation.hasBatch && (
+                    <span className="text-[9px] bg-indigo-950/80 text-indigo-300 px-1.5 py-0.2 rounded border border-indigo-700/50">
+                      +Batch
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setScanConfirmation(null)}
+                  className="p-0.5 hover:text-slate-900 dark:hover:text-white"
+                  title="Dismiss notification"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Category */}
@@ -342,29 +763,34 @@ const ProductModal = ({ isOpen, onClose, onSave, product, categories = [] }) => 
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
               Category *
             </label>
-            <input
-              type="text"
+            <select
               name="category"
-              value={formData.category}
+              value={formData.category || currentIndustry.defaultCat}
               onChange={handleChange}
-              list="category-suggestions"
-              placeholder="e.g. Men Shoes, Fragrances, Dairy"
               required
-              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-brand-500 text-slate-900 dark:text-white"
-            />
-            <datalist id="category-suggestions">
-              {(categories || [])
-                .filter((c) => c && c !== 'All')
-                .map((c) => (
-                  <option key={c} value={c} />
-                ))}
-            </datalist>
+              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-white"
+            >
+              {!currentIndustry.categories.includes(formData.category) && formData.category && (
+                <option value={formData.category}>{formData.category}</option>
+              )}
+              {currentIndustry.categories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
           </div>
 
           {/* Selling Price */}
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-              Selling Price (Rs.) *
+              {formData.businessType === 'PHARMACY'
+                ? 'Box Selling Price (Rs.) *'
+                : formData.businessType === 'WHOLESALE'
+                ? 'Piece Standard Rate (Rs.) *'
+                : ['FOOTWEAR', 'GARMENTS', 'PERFUME', 'COSMETICS', 'RESTAURANT_CAFE'].includes(formData.businessType)
+                ? 'Base Selling Price (Rs.)'
+                : 'Selling Price (Rs.) *'}
             </label>
             <input
               type="number"
@@ -374,8 +800,14 @@ const ProductModal = ({ isOpen, onClose, onSave, product, categories = [] }) => 
               value={formData.price}
               onChange={handleChange}
               placeholder="0.00"
-              required
-              className="w-full px-3 py-2 text-sm font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-brand-500 text-slate-900 dark:text-white"
+              required={
+                !(
+                  (Array.isArray(variants) &&
+                    variants.some((v) => parseFloat(v.salePrice !== undefined && v.salePrice !== '' ? v.salePrice : v.price) > 0)) ||
+                  (Array.isArray(servingOptions) && servingOptions.some((s) => parseFloat(s.price) > 0))
+                )
+              }
+              className="w-full px-3 py-2 text-sm font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-white"
             />
           </div>
 
@@ -392,7 +824,7 @@ const ProductModal = ({ isOpen, onClose, onSave, product, categories = [] }) => 
               value={formData.costPrice}
               onChange={handleChange}
               placeholder="0.00"
-              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-brand-500 text-slate-900 dark:text-white"
+              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-white"
             />
           </div>
         </div>
@@ -401,17 +833,34 @@ const ProductModal = ({ isOpen, onClose, onSave, product, categories = [] }) => 
         {priceNum > 0 && costNum > 0 && (
           <div className="p-2.5 bg-slate-100 dark:bg-slate-800 rounded-xl flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300">
             <span>Profit Margin:</span>
-            <span className={profit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}>
+            <span className={profit >= 0 ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-red-500'}>
               {formatCurrency(profit)} / unit ({marginPct}%)
             </span>
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-3">
+        {/* ------------------------------------------------------------------ */}
+        {/* 3. SPECIALIZED 8-BUSINESS DOMAIN & VARIANT BUILDER                 */}
+        {/* ------------------------------------------------------------------ */}
+        <IndustryProductFields
+          businessType={formData.businessType}
+          formData={formData}
+          setFormData={setFormData}
+          onFieldChange={handleChange}
+          variants={variants}
+          setVariants={setVariants}
+          servingOptions={servingOptions}
+          setServingOptions={setServingOptions}
+          addons={addons}
+          setAddons={setAddons}
+        />
+
+        {/* 4. Stock, Vertical Unit / Pack Type & Low Stock Alerts */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {/* Stock Quantity */}
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-              Total Stock Quantity *
+              {currentIndustry.totalStockLabel} ({formData.unitType || currentIndustry.defaultUnit}) *
             </label>
             <input
               type="number"
@@ -420,8 +869,29 @@ const ProductModal = ({ isOpen, onClose, onSave, product, categories = [] }) => 
               value={formData.stockQuantity}
               onChange={handleChange}
               required
-              className="w-full px-3 py-2 text-sm font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-brand-500 text-slate-900 dark:text-white"
+              className="w-full px-3 py-2 text-sm font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-white"
             />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+              Unit / Pack Type (یونٹ)
+            </label>
+            <select
+              name="unitType"
+              value={formData.unitType || currentIndustry.defaultUnit}
+              onChange={handleChange}
+              className="w-full px-3 py-2 text-sm font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-white"
+            >
+              {!currentIndustry.units.some((u) => u.value === formData.unitType) && formData.unitType && (
+                <option value={formData.unitType}>{formData.unitType}</option>
+              )}
+              {currentIndustry.units.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           {/* Low Stock Alert Threshold */}
@@ -435,24 +905,24 @@ const ProductModal = ({ isOpen, onClose, onSave, product, categories = [] }) => 
               name="lowStockAlert"
               value={formData.lowStockAlert ?? '5'}
               onChange={handleChange}
-              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-brand-500 text-slate-900 dark:text-white"
+              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-white"
             />
           </div>
         </div>
 
-        {/* Dynamic Multi-Variant Section (Footwear Sizes, Garment Fits, Perfumes) */}
+        {/* 5. Dynamic Multi-Variant Section (Footwear Sizes, Garment Fits, Perfumes) */}
         <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-3 bg-slate-50/50 dark:bg-slate-900/50 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-1.5">
               <Layers className="w-4 h-4 text-brand-500" />
               <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                Industry Variants ({currentPresets.sizeLabel} &amp; {currentPresets.colorLabel || 'Color'})
+                Industry Variants ({currentPresets?.sizeLabel || 'Size'} &amp; {currentPresets?.colorLabel || 'Color'})
               </span>
             </div>
             <button
               type="button"
               onClick={() => setShowVariantSection(!showVariantSection)}
-              className="text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline"
+              className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline"
             >
               {showVariantSection ? 'Hide Variants' : `+ Manage Variants (${variants.length})`}
             </button>
@@ -462,48 +932,52 @@ const ProductModal = ({ isOpen, onClose, onSave, product, categories = [] }) => 
             <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
               {/* Quick Helper Preset Pills */}
               <div className="space-y-2">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[10px] font-bold uppercase text-slate-400">Quick Sizes:</span>
-                  {currentPresets.sizes.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => setNewVariant((v) => ({ ...v, size: s }))}
-                      className={`px-2 py-0.5 rounded text-[11px] font-bold border transition ${
-                        newVariant.size === s
-                          ? 'bg-brand-600 text-white border-brand-600'
-                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-brand-500'
-                      }`}
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
+                {Array.isArray(currentPresets?.sizes) && currentPresets.sizes.length > 0 && (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[10px] font-bold uppercase text-slate-400">Quick Sizes:</span>
+                    {(currentPresets.sizes || []).map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setNewVariant((v) => ({ ...v, size: s }))}
+                        className={`px-2 py-0.5 rounded text-[11px] font-bold border transition ${
+                          newVariant.size === s
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-emerald-500'
+                        }`}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[10px] font-bold uppercase text-slate-400">Quick Colors/Types:</span>
-                  {currentPresets.colors.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => setNewVariant((v) => ({ ...v, color: c }))}
-                      className={`px-2 py-0.5 rounded text-[11px] font-bold border transition ${
-                        newVariant.color === c
-                          ? 'bg-brand-600 text-white border-brand-600'
-                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-brand-500'
-                      }`}
-                    >
-                      {c}
-                    </button>
-                  ))}
-                </div>
+                {Array.isArray(currentPresets?.colors) && currentPresets.colors.length > 0 && (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[10px] font-bold uppercase text-slate-400">Quick Colors/Types:</span>
+                    {(currentPresets.colors || []).map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setNewVariant((v) => ({ ...v, color: c }))}
+                        className={`px-2 py-0.5 rounded text-[11px] font-bold border transition ${
+                          newVariant.color === c
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-emerald-500'
+                        }`}
+                      >
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Add Variant Form Inputs */}
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1">
                 <div>
                   <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
-                    {currentPresets.sizeLabel}
+                    {currentPresets?.sizeLabel || 'Size'}
                   </label>
                   <input
                     type="text"
@@ -515,7 +989,7 @@ const ProductModal = ({ isOpen, onClose, onSave, product, categories = [] }) => 
                 </div>
                 <div>
                   <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
-                    {currentPresets.colorLabel || 'Color'}
+                    {currentPresets?.colorLabel || 'Color'}
                   </label>
                   <input
                     type="text"
@@ -552,8 +1026,8 @@ const ProductModal = ({ isOpen, onClose, onSave, product, categories = [] }) => 
                 <div className="col-span-2 sm:col-span-1 flex items-end">
                   <button
                     type="button"
-                    onClick={handleAddVariant}
-                    className="w-full py-1.5 px-2 bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs rounded-lg transition flex items-center justify-center space-x-1"
+                    onClick={() => handleAddVariant()}
+                    className="w-full py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg transition flex items-center justify-center space-x-1"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Add Variant</span>
@@ -561,37 +1035,72 @@ const ProductModal = ({ isOpen, onClose, onSave, product, categories = [] }) => 
                 </div>
               </div>
 
-              {/* Render Existing Variants */}
-              {variants.length > 0 && (
-                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                  {variants.map((v, idx) => {
-                    const vStock = v.stock !== undefined ? v.stock : v.stockQuantity;
-                    const vPrice = v.salePrice !== undefined ? v.salePrice : (v.price || formData.price);
+              {/* Render Existing Variants (Editable Price, Color & Stock per Size) */}
+              {Array.isArray(variants) && variants.length > 0 && (
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                  <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400 px-1">
+                    <span>Edit individual size/color prices &amp; stock directly below:</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const sum = variants.reduce(
+                          (acc, v) => acc + (Number(v.stock !== undefined ? v.stock : v.stockQuantity) || 0),
+                          0
+                        );
+                        setFormData((p) => ({ ...p, stockQuantity: String(sum), stock: String(sum) }));
+                      }}
+                      className="font-bold text-emerald-600 dark:text-emerald-400 hover:underline"
+                    >
+                      Sync Total Stock ({variants.reduce((acc, v) => acc + (Number(v.stock !== undefined ? v.stock : v.stockQuantity) || 0), 0)})
+                    </button>
+                  </div>
+                  {(variants || []).map((v, idx) => {
+                    const vStock = v.stock !== undefined ? v.stock : (v.stockQuantity ?? 0);
+                    const vPrice = v.salePrice !== undefined && v.salePrice !== '' ? v.salePrice : (v.price ?? formData.price ?? '');
                     return (
                       <div
                         key={idx}
-                        className="flex items-center justify-between p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+                        className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
                       >
-                        <div className="flex items-center space-x-2 truncate">
-                          <span className="font-bold text-slate-800 dark:text-slate-200">
-                            {v.size ? `Size: ${v.size}` : ''}
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-black text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                            {v.size ? `Size ${v.size}` : 'Std'}
                           </span>
-                          {v.color && (
-                            <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-[10px] text-slate-600 dark:text-slate-300 font-semibold">
-                              {v.color}
-                            </span>
-                          )}
-                          <span className="text-[10px] text-slate-400 font-mono">
+                          <input
+                            type="text"
+                            value={v.color || ''}
+                            onChange={(e) => handleUpdateVariantField(idx, 'color', e.target.value)}
+                            placeholder="Color"
+                            className="w-20 px-1.5 py-1 text-[11px] font-semibold rounded bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-600 outline-none"
+                          />
+                          <span className="hidden md:inline text-[10px] text-slate-400 font-mono truncate max-w-[90px]">
                             {v.sku}
                           </span>
                         </div>
-                        <div className="flex items-center space-x-2 flex-shrink-0">
-                          <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                            {formatCurrency(vPrice)}
-                          </span>
-                          <span className="text-[10px] text-slate-400 font-mono">
-                            ({vStock} in stock)
-                          </span>
+                        <div className="flex items-center gap-1.5 flex-shrink-0 ml-auto">
+                          <div className="flex items-center gap-1">
+                            <span className="text-[10px] text-slate-400 font-bold">Rs.</span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={vPrice}
+                              onChange={(e) => handleUpdateVariantField(idx, 'price', e.target.value)}
+                              className="w-20 px-1.5 py-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded outline-none"
+                              title="Selling Price for this Size/Color"
+                            />
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <span className="text-[10px] text-slate-400 font-bold">Qty</span>
+                            <input
+                              type="number"
+                              min="0"
+                              value={vStock}
+                              onChange={(e) => handleUpdateVariantField(idx, 'stockQuantity', e.target.value)}
+                              className="w-14 px-1.5 py-1 text-[11px] font-mono font-bold text-slate-800 dark:text-slate-200 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded outline-none text-center"
+                              title="Stock Quantity"
+                            />
+                          </div>
                           <button
                             type="button"
                             onClick={() => handleRemoveVariant(idx)}
@@ -610,104 +1119,24 @@ const ProductModal = ({ isOpen, onClose, onSave, product, categories = [] }) => 
           )}
         </div>
 
-        {/* Wholesale Carton Pack Configuration */}
-        <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
-              Wholesale &amp; Unit Options
-            </span>
-            {allowFractionalUnits ? (
-              <label className="flex items-center space-x-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  name="allowFractional"
-                  checked={formData.allowFractional}
-                  onChange={(e) => setFormData({ ...formData, allowFractional: e.target.checked })}
-                  className="w-3.5 h-3.5 text-brand-600 rounded"
-                />
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Allow Loose Weight (kg / grams)
-                </span>
-              </label>
-            ) : (
-              <div
-                className="flex items-center space-x-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-md border border-amber-200 dark:border-amber-800"
-                title="Custom Fractional Unit pricing is available on Premium Supermart plan"
-              >
-                <Lock className="w-3 h-3" />
-                <span>Loose Weight (Premium Plan)</span>
-              </div>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                Base Unit Type
-              </label>
-              <select
-                name="unitType"
-                value={formData.unitType}
-                onChange={handleChange}
-                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg outline-none font-medium text-slate-900 dark:text-white"
-              >
-                <option value="piece">Piece (Pcs)</option>
-                <option value="kg">Kilogram (Kg)</option>
-                <option value="gram">Gram (g)</option>
-                <option value="liter">Litre (Ltr)</option>
-                <option value="dozen">Dozen (12 pcs)</option>
-                <option value="carton">Carton / Box</option>
-                <option value="pack">Pack / Bundle</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                Carton Pack Size
-              </label>
-              <input
-                type="number"
-                min="1"
-                name="cartonSize"
-                value={formData.cartonSize}
-                onChange={handleChange}
-                placeholder="e.g. 12"
-                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg outline-none text-slate-900 dark:text-white"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                Wholesale Price (Rs.)
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="any"
-                name="cartonPrice"
-                value={formData.cartonPrice}
-                onChange={handleChange}
-                placeholder="Optional"
-                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg outline-none font-bold text-brand-600 dark:text-brand-400"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Product Image Uploader */}
+        {/* 6. Product Image Uploader */}
         <div>
           <ProductImageUploader
             value={imageUrl}
             onChange={(val) => setImageUrl(val)}
-            label="Product Image (Upload or Image URL)"
+            label={
+              formData.businessType === 'RESTAURANT_CAFE'
+                ? 'Dish Photo (Optional - JPG, PNG, WEBP)'
+                : 'Product Photo (Optional - JPG, PNG, WEBP)'
+            }
           />
         </div>
 
-        {/* Action Buttons */}
+        {/* 7. Action Buttons */}
         <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end space-x-2">
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => onClose && onClose()}
             className="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition"
           >
             Cancel
@@ -715,12 +1144,23 @@ const ProductModal = ({ isOpen, onClose, onSave, product, categories = [] }) => 
           <button
             type="submit"
             disabled={isSubmitting}
-            className="px-5 py-2 text-xs font-extrabold text-white bg-brand-600 hover:bg-brand-700 rounded-xl shadow-md transition disabled:opacity-50"
+            className="px-5 py-2.5 text-xs font-extrabold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 rounded-xl shadow-md transition disabled:opacity-50 active:scale-95"
           >
             {isSubmitting ? 'Saving...' : product ? 'Update Product' : 'Add to Inventory'}
           </button>
         </div>
       </form>
+
+      {/* Camera Barcode & QR Scanner Modal */}
+      <BarcodeCameraModal
+        isOpen={isCameraScannerOpen}
+        onClose={() => setIsCameraScannerOpen(false)}
+        onScan={handleScanDetected}
+        autoCloseOnScan={true}
+        showContinuousToggle={false}
+        title="Scan Barcode to Fill SKU"
+        subtitle="Point camera at barcode or QR code to auto-fill product details"
+      />
     </Modal>
   );
 };

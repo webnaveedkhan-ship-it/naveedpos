@@ -8,7 +8,12 @@ const variantSchema = new mongoose.Schema(
       trim: true,
     },
     color: {
-      type: String, // e.g., 'Black', 'White', 'Brown'
+      type: String, // e.g., 'Black', 'White', 'Brown' or Shade 'Fair 01'
+      default: '',
+      trim: true,
+    },
+    shade: {
+      type: String, // Cosmetics shade e.g., 'Ivory 01', 'Matte Ruby 205'
       default: '',
       trim: true,
     },
@@ -60,7 +65,11 @@ const productSchema = new mongoose.Schema(
       required: [true, 'Product name is required'],
       trim: true,
       maxlength: [120, 'Name cannot exceed 120 characters'],
-      alias: 'title',
+    },
+    title: {
+      type: String,
+      trim: true,
+      maxlength: [120, 'Title cannot exceed 120 characters'],
     },
     category: {
       type: String,
@@ -73,7 +82,11 @@ const productSchema = new mongoose.Schema(
       required: [true, 'Barcode / SKU is required'],
       trim: true,
       uppercase: true,
-      alias: 'sku',
+    },
+    sku: {
+      type: String,
+      trim: true,
+      uppercase: true,
     },
     costPrice: {
       type: Number,
@@ -84,26 +97,182 @@ const productSchema = new mongoose.Schema(
       type: Number,
       required: [true, 'Sale price is required'],
       min: [0, 'Sale price must be positive'],
-      alias: 'price',
+    },
+    price: {
+      type: Number,
+      min: [0, 'Price must be positive'],
     },
     stock: {
       type: Number,
       required: [true, 'Stock quantity is required'],
       default: 0,
       min: [0, 'Stock cannot be negative'],
-      alias: 'stockQuantity',
+    },
+    stockQuantity: {
+      type: Number,
+      default: 0,
+      min: [0, 'Stock cannot be negative'],
     },
     minStockAlert: {
       type: Number,
       default: 5,
       min: [0, 'Minimum stock threshold cannot be negative'],
-      alias: 'lowStockAlert',
+    },
+    lowStockAlert: {
+      type: Number,
+      default: 5,
+      min: [0, 'Low stock threshold cannot be negative'],
+    },
+    brand: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    manufacturer: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    shade: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    articleCode: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    color: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    soleMaterial: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    genderFit: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    fabric: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    piecesSet: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    fragranceType: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    scentNotes: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    volumeWeight: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    batchNumber: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    expiryDate: {
+      type: Date,
+      default: null,
+    },
+    // Pharmacy & Medical Store fields
+    genericName: {
+      type: String,
+      default: '',
+      trim: true,
+      alias: 'formulaName',
+    },
+    strength: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    packType: {
+      type: String,
+      default: 'Box',
+      trim: true,
+    },
+    stripsPerBox: {
+      type: Number,
+      default: 1,
+      min: [1, 'Strips per box must be at least 1'],
+    },
+    tabletsPerStrip: {
+      type: Number,
+      default: 1,
+      min: [1, 'Tablets per strip must be at least 1'],
+    },
+    boxPrice: {
+      type: Number,
+      default: 0,
+      min: [0, 'Box price cannot be negative'],
+    },
+    stripPrice: {
+      type: Number,
+      default: 0,
+      min: [0, 'Strip price cannot be negative'],
+    },
+    loosePrice: {
+      type: Number,
+      default: 0,
+      min: [0, 'Loose price cannot be negative'],
+    },
+    maxDiscountPercent: {
+      type: Number,
+      default: 0,
+      min: [0, 'Discount cap cannot be negative'],
+      max: [100, 'Discount cap cannot exceed 100%'],
     },
     businessType: {
       type: String,
-      enum: ['FOOTWEAR', 'GARMENTS', 'GENERAL_STORE', 'PERFUME'],
+      enum: ['FOOTWEAR', 'GARMENTS', 'GENERAL_STORE', 'SUPERMARKET', 'PERFUME', 'COSMETICS', 'RESTAURANT_CAFE', 'PHARMACY', 'WHOLESALE'],
       default: 'GENERAL_STORE',
       index: true,
+    },
+    // Restaurant & Cafe tailored fields
+    servingOptions: [
+      {
+        name: { type: String, default: '' },
+        price: { type: Number, default: 0 },
+        costPrice: { type: Number, default: 0 },
+      },
+    ],
+    addons: [
+      {
+        name: { type: String, default: '' },
+        price: { type: Number, default: 0 },
+      },
+    ],
+    prepTimeMinutes: {
+      type: Number,
+      default: 15,
+    },
+    kitchenStation: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    kitchenNote: {
+      type: String,
+      default: '',
+      trim: true,
     },
     variants: [variantSchema],
     image: {
@@ -113,7 +282,29 @@ const productSchema = new mongoose.Schema(
     },
     unitType: {
       type: String,
-      enum: ['piece', 'kg', 'gram', 'liter', 'pack', 'carton', 'dozen'],
+      enum: [
+        'piece',
+        'kg',
+        'gram',
+        'liter',
+        'pack',
+        'carton',
+        'dozen',
+        'card',
+        'box',
+        'bottle',
+        'tube',
+        'set',
+        'pair',
+        'ml',
+        'tola',
+        'strip',
+        'sachet',
+        'bale',
+        'bundle',
+        'portion',
+        'plate',
+      ],
       default: 'piece',
     },
     allowFractional: {
@@ -125,10 +316,40 @@ const productSchema = new mongoose.Schema(
       default: 1,
       min: [1, 'Carton size must be at least 1'],
     },
+    piecesPerCarton: {
+      type: Number,
+      default: 1,
+      min: [1, 'Pieces per carton must be at least 1'],
+    },
     cartonPrice: {
       type: Number,
       default: 0,
       min: [0, 'Carton price cannot be negative'],
+    },
+    wholesalePrice: {
+      type: Number,
+      default: 0,
+      min: [0, 'Wholesale price cannot be negative'],
+    },
+    retailPrice: {
+      type: Number,
+      default: 0,
+      min: [0, 'Retail price cannot be negative'],
+    },
+    wholesalePiecePrice: {
+      type: Number,
+      default: 0,
+      min: [0, 'Wholesale piece price cannot be negative'],
+    },
+    retailCartonPrice: {
+      type: Number,
+      default: 0,
+      min: [0, 'Retail carton price cannot be negative'],
+    },
+    minOrderQty: {
+      type: Number,
+      default: 1,
+      min: [1, 'Minimum order quantity must be at least 1'],
     },
     isAvailable: {
       type: Boolean,
@@ -192,6 +413,41 @@ const productSchema = new mongoose.Schema(
   }
 );
 
+// Synchronize dual-property fields before validation so MongoDB BSON always saves both
+productSchema.pre('validate', function (next) {
+  if (!this.barcode && this.sku) {
+    this.barcode = this.sku;
+  }
+  if (!this.sku && this.barcode) {
+    this.sku = this.barcode;
+  }
+  if (!this.name && this.title) {
+    this.name = this.title;
+  }
+  if (!this.title && this.name) {
+    this.title = this.name;
+  }
+  if (this.salePrice === undefined && this.price !== undefined) {
+    this.salePrice = this.price;
+  }
+  if (this.price === undefined && this.salePrice !== undefined) {
+    this.price = this.salePrice;
+  }
+  if (this.stock === undefined && this.stockQuantity !== undefined) {
+    this.stock = this.stockQuantity;
+  }
+  if (this.stockQuantity === undefined && this.stock !== undefined) {
+    this.stockQuantity = this.stock;
+  }
+  if (this.minStockAlert === undefined && this.lowStockAlert !== undefined) {
+    this.minStockAlert = this.lowStockAlert;
+  }
+  if (this.lowStockAlert === undefined && this.minStockAlert !== undefined) {
+    this.lowStockAlert = this.minStockAlert;
+  }
+  next();
+});
+
 // Virtual property to check if low stock
 productSchema.virtual('isLowStock').get(function () {
   const currentStock = this.stock !== undefined ? this.stock : (this.stockQuantity || 0);
@@ -204,6 +460,6 @@ productSchema.index({ tenantId: 1, barcode: 1 }, { unique: true });
 productSchema.index({ tenantId: 1, businessType: 1 });
 productSchema.index({ tenantId: 1, category: 1 });
 productSchema.index({ tenantId: 1, status: 1 });
-productSchema.index({ tenantId: 1, name: 'text', barcode: 'text' });
+productSchema.index({ tenantId: 1, name: 'text', barcode: 'text', sku: 'text' });
 
 module.exports = mongoose.model('Product', productSchema);

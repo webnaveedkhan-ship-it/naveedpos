@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useMemo } from 'react';
+import { consumeNextDailyToken, peekNextDailyToken } from '../utils/dailyToken';
 
 const CartContext = createContext(null);
 
@@ -7,7 +8,105 @@ export const CartProvider = ({ children }) => {
   const [taxRate, setTaxRate] = useState(0); // Zero sales tax / GST rule
   const [discountType, setDiscountType] = useState('percentage'); // 'percentage' or 'fixed'
   const [discountValue, setDiscountValue] = useState(0);
+  const [priceTier, setPriceTierState] = useState('WHOLESALE'); // 'WHOLESALE' | 'RETAIL'
   const [cartAlert, setCartAlert] = useState(null);
+  // Restaurant & Cafe Cart Order Metadata
+  const [restaurantOrderType, setRestaurantOrderType] = useState('DINE_IN'); // 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY'
+  const [restaurantTableNumber, setRestaurantTableNumber] = useState('Table 1');
+  const [restaurantOrderNote, setRestaurantOrderNote] = useState('');
+  const [activeDailyToken, setActiveDailyToken] = useState('');
+
+  const ensureCartToken = (tenantId) => {
+    if (activeDailyToken) return activeDailyToken;
+    const tok = consumeNextDailyToken(tenantId);
+    setActiveDailyToken(tok);
+    return tok;
+  };
+
+  const getCartTokenPreview = (tenantId) => activeDailyToken || peekNextDailyToken(tenantId);
+
+  // Recalculate price for an item when priceTier changes
+  const recalculateItemPrice = (item, targetTier) => {
+    const isCarton = item.pricingMode === 'carton' || item.soldUnitType === 'Carton';
+    const piecesPerCarton = Number(item.piecesPerCarton || item.cartonSize || 1);
+    const fallbackBasePrice = Number(item.basePrice || item.price || 0);
+
+    let newUnitPrice = item.unitPrice;
+
+    if (targetTier === 'RETAIL') {
+      if (isCarton) {
+        if (Number(item.retailCartonPrice) > 0) {
+          newUnitPrice = Number(item.retailCartonPrice);
+        } else if (Number(item.retailPrice) > 0) {
+          newUnitPrice = Number(item.retailPrice) * piecesPerCarton;
+        } else if (Number(item.cartonPrice) > 0) {
+          newUnitPrice = Number(item.cartonPrice);
+        } else {
+          newUnitPrice = fallbackBasePrice * piecesPerCarton;
+        }
+      } else {
+        // Single piece / loose item
+        if (Number(item.retailPrice) > 0) {
+          newUnitPrice = Number(item.retailPrice);
+        } else {
+          newUnitPrice = fallbackBasePrice;
+        }
+      }
+    } else {
+      // WHOLESALE tier
+      if (isCarton) {
+        if (Number(item.wholesalePrice) > 0) {
+          newUnitPrice = Number(item.wholesalePrice);
+        } else if (Number(item.cartonPrice) > 0) {
+          newUnitPrice = Number(item.cartonPrice);
+        } else {
+          newUnitPrice = fallbackBasePrice * piecesPerCarton;
+        }
+      } else {
+        // Single piece / loose item
+        if (Number(item.wholesalePiecePrice) > 0) {
+          newUnitPrice = Number(item.wholesalePiecePrice);
+        } else if (Number(item.wholesalePrice) > 0 && piecesPerCarton > 0) {
+          newUnitPrice = Math.round((Number(item.wholesalePrice) / piecesPerCarton) * 100) / 100;
+        } else {
+          newUnitPrice = fallbackBasePrice;
+        }
+      }
+    }
+
+    return {
+      ...item,
+      pricingTier: targetTier,
+      unitPrice: newUnitPrice,
+      subtotal: Number((item.quantity * newUnitPrice).toFixed(2)),
+    };
+  };
+
+  const setPriceTier = (newTier) => {
+    setPriceTierState(newTier);
+    setCartItems((prevItems) =>
+      prevItems.map((item) => {
+        const hasTierPricing =
+          Number(item.wholesalePrice) > 0 ||
+          Number(item.retailPrice) > 0 ||
+          Number(item.wholesalePiecePrice) > 0 ||
+          Number(item.retailCartonPrice) > 0 ||
+          item.soldUnitType === 'Carton' ||
+          item.pricingMode === 'carton' ||
+          Number(item.piecesPerCarton) > 1;
+
+        if (hasTierPricing) {
+          return recalculateItemPrice(item, newTier);
+        }
+        return item;
+      })
+    );
+  };
+
+  const togglePriceTier = () => {
+    const nextTier = priceTier === 'WHOLESALE' ? 'RETAIL' : 'WHOLESALE';
+    setPriceTier(nextTier);
+  };
 
   const showAlert = (message, type = 'error') => {
     setCartAlert({ message, type });
@@ -17,8 +116,13 @@ export const CartProvider = ({ children }) => {
   };
 
   // Add product to cart with strict Stock Guard, Multi-Unit & Variant Support
-  const addToCart = (product, quantityToAdd = 1, pricingMode = 'unit', selectedVariant = null) => {
+  const addToCart = (product, quantityToAdd = 1, pricingMode = 'unit', selectedVariant = null, extraDetails = {}) => {
     if (!product) return false;
+
+    if (product.isAvailable === false) {
+      showAlert(`"${product?.title || 'Item'}" is currently marked Out of Stock!`, 'error');
+      return false;
+    }
 
     const variantStock = selectedVariant && selectedVariant.stockQuantity !== undefined
       ? Number(selectedVariant.stockQuantity)
@@ -30,19 +134,44 @@ export const CartProvider = ({ children }) => {
     }
 
     const isCarton = pricingMode === 'carton' && Number(product.cartonPrice) > 0;
-    const basePrice = selectedVariant?.price ? Number(selectedVariant.price) : Number(product.price);
+    const addonsCost = Array.isArray(extraDetails?.addons)
+      ? extraDetails.addons.reduce((sum, a) => sum + (Number(a.price) || 0), 0)
+      : 0;
+    const variantSalePrice =
+      selectedVariant?.price ?? selectedVariant?.salePrice ?? product.price;
+    const servingPrice = extraDetails?.servingOptionPrice !== undefined
+      ? Number(extraDetails.servingOptionPrice)
+      : Number(variantSalePrice);
+    const customUnitPrice = extraDetails?.customUnitPrice !== undefined
+      ? Number(extraDetails.customUnitPrice)
+      : (servingPrice + addonsCost);
+    const basePrice = customUnitPrice;
     const effectiveUnitPrice = isCarton ? Number(product.cartonPrice) : basePrice;
     const parsedQty = parseFloat(quantityToAdd) || 1;
+    const unitMultiplier = Number(extraDetails?.unitMultiplier || 1);
 
-    const variantLabel = selectedVariant
-      ? [selectedVariant.size ? `Size: ${selectedVariant.size}` : '', selectedVariant.color ? `Color: ${selectedVariant.color}` : ''].filter(Boolean).join(' • ')
-      : '';
+    const variantParts = [];
+    if (extraDetails?.soldUnitType && extraDetails.soldUnitType !== 'Box') variantParts.push(`${extraDetails.soldUnitType}`);
+    if (selectedVariant?.size) variantParts.push(`Size: ${selectedVariant.size}`);
+    if (selectedVariant?.color) variantParts.push(`Color: ${selectedVariant.color}`);
+    if (extraDetails?.servingOption) variantParts.push(`${extraDetails.servingOption}`);
+    if (Array.isArray(extraDetails?.addons) && extraDetails.addons.length > 0) {
+      variantParts.push(`+${extraDetails.addons.map((a) => a?.name || a).join(', ')}`);
+    }
+    const variantLabel = variantParts.join(' • ');
 
     const effectiveTitle = variantLabel ? `${product.title} (${variantLabel})` : product.title;
     const effectiveSku = selectedVariant?.sku || product.sku;
-    const effectiveId = selectedVariant
-      ? `${product._id}_${selectedVariant.size || ''}_${selectedVariant.color || ''}`
-      : product._id;
+
+    let effectiveId = product._id;
+    if (extraDetails?.soldUnitType) {
+      effectiveId = `${product._id}_${extraDetails.soldUnitType}`;
+    } else if (selectedVariant) {
+      effectiveId = `${product._id}_${selectedVariant.size || ''}_${selectedVariant.color || ''}`;
+    } else if (extraDetails?.servingOption || extraDetails?.addons?.length || extraDetails?.kitchenNote) {
+      const addonKey = Array.isArray(extraDetails?.addons) ? extraDetails.addons.map((a) => a?.name || a).join('-') : '';
+      effectiveId = `${product._id}_${extraDetails.servingOption || ''}_${addonKey}_${extraDetails.kitchenNote || ''}`;
+    }
 
     setCartItems((prevItems) => {
       const existingIndex = prevItems.findIndex(
@@ -56,7 +185,7 @@ export const CartProvider = ({ children }) => {
         // Stock Guard check
         const totalStockUnitsRequired = isCarton
           ? newQty * (Number(product.cartonSize) || 1)
-          : newQty;
+          : newQty * unitMultiplier;
 
         if (totalStockUnitsRequired > variantStock) {
           showAlert(
@@ -76,7 +205,7 @@ export const CartProvider = ({ children }) => {
       } else {
         const totalStockUnitsRequired = isCarton
           ? parsedQty * (Number(product.cartonSize) || 1)
-          : parsedQty;
+          : parsedQty * unitMultiplier;
 
         if (totalStockUnitsRequired > variantStock) {
           showAlert(
@@ -94,7 +223,7 @@ export const CartProvider = ({ children }) => {
             title: effectiveTitle,
             sku: effectiveSku,
             price: basePrice,
-            costPrice: Number(product.costPrice || 0),
+            costPrice: Number(selectedVariant?.costPrice || product.costPrice || 0),
             unitPrice: effectiveUnitPrice,
             stockQuantity: variantStock,
             unitType: product.unitType || 'piece',
@@ -103,6 +232,27 @@ export const CartProvider = ({ children }) => {
             cartonPrice: Number(product.cartonPrice) || 0,
             pricingMode: isCarton ? 'carton' : 'unit',
             variant: selectedVariant,
+            servingOption: extraDetails?.servingOption || '',
+            addons: Array.isArray(extraDetails?.addons) ? extraDetails.addons : [],
+            kitchenNote: extraDetails?.kitchenNote || '',
+            kitchenStation: product.kitchenStation || 'Main Kitchen',
+            soldUnitType: extraDetails?.soldUnitType || 'Box',
+            unitMultiplier,
+            stripsPerBox: Number(extraDetails?.stripsPerBox || product.stripsPerBox || 1),
+            tabletsPerStrip: Number(extraDetails?.tabletsPerStrip || product.tabletsPerStrip || 1),
+            piecesPerCarton: Number(extraDetails?.piecesPerCarton || product.piecesPerCarton || product.cartonSize || 1),
+            wholesalePrice: Number(extraDetails?.wholesalePrice !== undefined ? extraDetails.wholesalePrice : (product.wholesalePrice || 0)),
+            retailPrice: Number(extraDetails?.retailPrice !== undefined ? extraDetails.retailPrice : (product.retailPrice || 0)),
+            wholesalePiecePrice: Number(extraDetails?.wholesalePiecePrice !== undefined ? extraDetails.wholesalePiecePrice : (product.wholesalePiecePrice || 0)),
+            retailCartonPrice: Number(extraDetails?.retailCartonPrice !== undefined ? extraDetails.retailCartonPrice : (product.retailCartonPrice || 0)),
+            basePrice: Number(product.price || product.salePrice || basePrice || 0),
+            businessType: product.businessType || '',
+            pricingTier: extraDetails?.pricingTier || priceTier || 'WHOLESALE',
+            maxDiscountPercent: Number(extraDetails?.maxDiscountPercent !== undefined ? extraDetails.maxDiscountPercent : (product.maxDiscountPercent || 0)),
+            genericName: product.genericName || product.formulaName || '',
+            strength: product.strength || '',
+            batchNumber: product.batchNumber || '',
+            expiryDate: product.expiryDate || null,
             quantity: parsedQty,
             subtotal: Number((parsedQty * effectiveUnitPrice).toFixed(2)),
           },
@@ -212,6 +362,26 @@ export const CartProvider = ({ children }) => {
   const clearCart = () => {
     setCartItems([]);
     setDiscountValue(0);
+    setRestaurantOrderNote('');
+    setActiveDailyToken('');
+  };
+
+  // Max allowed discount percentage across items in cart (Pharmacy price regulation guardrail)
+  const maxAllowedDiscount = useMemo(() => {
+    const caps = cartItems
+      .map((i) => (i.maxDiscountPercent !== undefined && Number(i.maxDiscountPercent) > 0 ? Number(i.maxDiscountPercent) : null))
+      .filter((v) => v !== null);
+    return caps.length > 0 ? Math.min(...caps) : null;
+  }, [cartItems]);
+
+  const setGuardedDiscountValue = (val) => {
+    const num = Math.max(0, Number(val));
+    if (discountType === 'percentage' && maxAllowedDiscount !== null && num > maxAllowedDiscount) {
+      showAlert(`Discount capped at max ${maxAllowedDiscount}% due to price regulation margins.`, 'error');
+      setDiscountValue(maxAllowedDiscount);
+      return;
+    }
+    setDiscountValue(num);
   };
 
   // Live Cart Calculations (Zero Sales Tax / GST: Grand Total = Subtotal - Discount)
@@ -250,6 +420,9 @@ export const CartProvider = ({ children }) => {
         decrementItem,
         togglePricingMode,
         clearCart,
+        priceTier,
+        setPriceTier,
+        togglePriceTier,
         subtotal,
         taxRate,
         setTaxRate,
@@ -257,12 +430,23 @@ export const CartProvider = ({ children }) => {
         discountType,
         setDiscountType,
         discountValue,
-        setDiscountValue,
+        setDiscountValue: setGuardedDiscountValue,
+        maxAllowedDiscount,
         discountAmount,
         grandTotal,
         totalItemCount,
         cartAlert,
         showAlert,
+        restaurantOrderType,
+        setRestaurantOrderType,
+        restaurantTableNumber,
+        setRestaurantTableNumber,
+        restaurantOrderNote,
+        setRestaurantOrderNote,
+        activeDailyToken,
+        setActiveDailyToken,
+        ensureCartToken,
+        getCartTokenPreview,
       }}
     >
       {children}

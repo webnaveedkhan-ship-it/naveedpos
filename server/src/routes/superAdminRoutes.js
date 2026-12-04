@@ -3,12 +3,15 @@ const router = express.Router();
 const { protect, superAdminOnly } = require('../middleware/authMiddleware');
 const {
   getGlobalMetrics,
+  getRecentActivities,
   getTenantsDirectory,
   createTenant,
   deleteTenant,
   updateTenantPlanAndLimits,
+  updateTenantBusinessType,
   quickExtendSubscription,
   toggleStoreSuspension,
+  toggleTenantAccessApproval,
   impersonateStore,
   purgeTenantData,
   getPaymentQueue,
@@ -19,6 +22,10 @@ const {
   createOrUpdateBroadcast,
   deleteBroadcast,
   getAuditLogs,
+  getPlansConfiguration,
+  updatePlansConfiguration,
+  getPlatformSettings,
+  updatePlatformSettings,
 } = require('../controllers/superAdminController');
 
 // Strict Access Boundary: Reject unauthenticated or normal STORE_ADMIN users with 401/403
@@ -28,6 +35,8 @@ router.use(superAdminOnly);
 // Module A: Global SaaS Metrics & Financial Health
 router.get('/metrics', getGlobalMetrics);
 router.get('/stats', getGlobalMetrics); // Alias
+router.get('/activity', getRecentActivities);
+router.get('/activities', getRecentActivities); // Alias
 
 // Module B: Tenant Management Directory & Actions
 router.get('/tenants', getTenantsDirectory);
@@ -35,9 +44,13 @@ router.post('/tenants', createTenant);
 router.delete('/tenants/:id', deleteTenant);
 router.put('/tenants/:id/plan', updateTenantPlanAndLimits);
 router.patch('/tenants/:id/subscription', updateTenantPlanAndLimits); // Alias
+router.put('/tenants/:id/business-type', updateTenantBusinessType);
+router.patch('/tenants/:id/business-type', updateTenantBusinessType); // Alias
 router.put('/tenants/:id/extend', quickExtendSubscription);
 router.put('/tenants/:id/status', toggleStoreSuspension);
 router.patch('/tenants/:id/status', toggleStoreSuspension); // Alias
+router.put('/tenants/:id/approval', toggleTenantAccessApproval);
+router.patch('/tenants/:id/approval', toggleTenantAccessApproval); // Alias
 router.post('/tenants/:id/impersonate', impersonateStore);
 router.post('/tenants/:id/purge-data', purgeTenantData); // Hard Reset / Data Purge
 
@@ -54,5 +67,13 @@ router.delete('/broadcast/:id', deleteBroadcast);
 
 // Module E: Platform Security & Master Audit Logs
 router.get('/audit', getAuditLogs);
+
+// Module F: Subscription Plans & Pricing Configuration
+router.get('/plans', getPlansConfiguration);
+router.put('/plans', updatePlansConfiguration);
+
+// Module G: Global Platform Settings & Official Payment Accounts
+router.get('/settings', getPlatformSettings);
+router.put('/settings', updatePlatformSettings);
 
 module.exports = router;

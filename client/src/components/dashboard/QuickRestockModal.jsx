@@ -3,6 +3,7 @@ import { Package, ArrowUpRight, CheckCircle2, AlertTriangle, Layers, DollarSign 
 import Modal from '../common/Modal';
 import { productService } from '../../services/api';
 import { formatCurrency, CURRENCY_SYMBOL } from '../../utils/currency';
+import { getSafeImageUrl, handleImageError } from '../../utils/offlineImage';
 
 const QuickRestockModal = ({ isOpen, onClose, product, onRestockSuccess }) => {
   const [quantityToAdd, setQuantityToAdd] = useState(20);
@@ -88,14 +89,10 @@ const QuickRestockModal = ({ isOpen, onClose, product, onRestockSuccess }) => {
           <div className="w-12 h-12 rounded-lg bg-white dark:bg-slate-700 overflow-hidden flex-shrink-0 border border-slate-200/80 dark:border-slate-600 flex items-center justify-center">
             {product.image || product.imageUrl ? (
               <img
-                src={product.image || product.imageUrl}
+                src={getSafeImageUrl(product.image || product.imageUrl, product.category, product.title)}
                 alt={product.title}
                 className="w-full h-full object-cover"
-                onError={(e) => {
-                  e.target.onerror = null;
-                  e.target.src =
-                    'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200&auto=format&fit=crop';
-                }}
+                onError={(e) => handleImageError(e, product.category, product.title)}
               />
             ) : (
               <Package className="w-6 h-6 text-slate-400" />

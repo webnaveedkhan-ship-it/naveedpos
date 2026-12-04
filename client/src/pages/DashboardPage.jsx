@@ -3,16 +3,23 @@ import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
 import { analyticsService, reportService } from '../services/api';
+import { cacheDashboardMetrics, getOfflineDashboardMetrics } from '../utils/offlineDb';
+import { getSafeImageUrl, handleImageError, OFFLINE_FALLBACK_IMAGE } from '../utils/offlineImage';
 import { formatCurrency, CURRENCY_SYMBOL } from '../utils/currency';
 import StatCard from '../components/common/StatCard';
 import PeriodSelector from '../components/dashboard/PeriodSelector';
 import LowStockAlertWidget from '../components/dashboard/LowStockAlertWidget';
+import HourlySalesVelocityCard from '../components/dashboard/HourlySalesVelocityCard';
+import SevenDaySalesProfitChart from '../components/dashboard/SevenDaySalesProfitChart';
 import CashDrawerModal from '../components/pos/CashDrawerModal';
-import ModuleSwitcherHeader from '../components/dashboard/modules/ModuleSwitcherHeader';
 import FootwearDashboard from '../components/dashboard/modules/FootwearDashboard';
 import GarmentsDashboard from '../components/dashboard/modules/GarmentsDashboard';
 import SupermartDashboard from '../components/dashboard/modules/SupermartDashboard';
 import PerfumeDashboard from '../components/dashboard/modules/PerfumeDashboard';
+import CosmeticsDashboard from '../components/dashboard/modules/CosmeticsDashboard';
+import RestaurantDashboard from '../components/dashboard/modules/RestaurantDashboard';
+import PharmacyDashboard from '../components/dashboard/modules/PharmacyDashboard';
+import WholesaleDashboard from '../components/dashboard/modules/WholesaleDashboard';
 import {
   KpiCardsSkeleton,
   ChartSkeleton,
@@ -90,8 +97,10 @@ const DashboardPage = () => {
   const [data, setData] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState(() => new Date());
+  const tenantId = user?.tenantId || user?._id || localStorage.getItem('naveedpos_tenant_id') || 'default_store';
 
-  // Synchronized multi-period fetcher
+  // Synchronized multi-period fetcher (with full offline aggregation support)
   const fetchDashboardData = useCallback(
     async (periodToFetch, customRange = null) => {
       try {
@@ -107,9 +116,37 @@ const DashboardPage = () => {
           if (end) params.endDate = end;
         }
 
-        const res = await reportService.getDashboardMetrics(params);
-        if (res.data.success) {
-          setData(res.data);
+        // Direct offline calculation if internet is disconnected
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          const offlineMetrics = await getOfflineDashboardMetrics(tenantId, periodToFetch);
+          if (offlineMetrics) {
+            setData(offlineMetrics);
+            setLastSyncedAt(new Date());
+          }
+          return;
+        }
+
+        try {
+          const res = await reportService.getDashboardMetrics(params);
+          if (res?.data?.success) {
+            // Cache server metrics in IndexedDB
+            await cacheDashboardMetrics(tenantId, periodToFetch, res.data);
+
+            // Also merge any pending offline orders that haven't synced yet
+            const mergedWithOffline = await getOfflineDashboardMetrics(tenantId, periodToFetch);
+            setData(mergedWithOffline || res.data);
+            setLastSyncedAt(new Date());
+            return;
+          }
+        } catch (netErr) {
+          console.warn('Network issue fetching dashboard metrics, loading offline engine:', netErr);
+        }
+
+        // Fallback to offline metrics calculation
+        const fallbackMetrics = await getOfflineDashboardMetrics(tenantId, periodToFetch);
+        if (fallbackMetrics) {
+          setData(fallbackMetrics);
+          setLastSyncedAt(new Date());
         }
       } catch (err) {
         console.error('Failed to sync dashboard metrics:', err);
@@ -118,7 +155,7 @@ const DashboardPage = () => {
         setIsRefreshing(false);
       }
     },
-    [customDates]
+    [customDates, tenantId]
   );
 
   // Initial load and whenever period changes
@@ -134,6 +171,11 @@ const DashboardPage = () => {
 
     window.addEventListener('sale-completed', handleSync);
     window.addEventListener('pos-sale-completed', handleSync);
+    window.addEventListener('order-completed', handleSync);
+    window.addEventListener('dashboard-refresh', handleSync);
+    window.addEventListener('offline-queue-changed', handleSync);
+    window.addEventListener('online', handleSync);
+    window.addEventListener('offline', handleSync);
     window.addEventListener('expense-added', handleSync);
     window.addEventListener('expense-updated', handleSync);
     window.addEventListener('khata-updated', handleSync);
@@ -142,11 +184,16 @@ const DashboardPage = () => {
 
     const interval = setInterval(() => {
       fetchDashboardData(activePeriod);
-    }, 30000);
+    }, 15000); // 15s live auto-update interval
 
     return () => {
       window.removeEventListener('sale-completed', handleSync);
       window.removeEventListener('pos-sale-completed', handleSync);
+      window.removeEventListener('order-completed', handleSync);
+      window.removeEventListener('dashboard-refresh', handleSync);
+      window.removeEventListener('offline-queue-changed', handleSync);
+      window.removeEventListener('online', handleSync);
+      window.removeEventListener('offline', handleSync);
       window.removeEventListener('expense-added', handleSync);
       window.removeEventListener('expense-updated', handleSync);
       window.removeEventListener('khata-updated', handleSync);
@@ -295,6 +342,7 @@ const DashboardPage = () => {
     summary = {},
     paymentBreakdown = [],
     timeseries = [],
+    sevenDayTrend = [],
     topSellingProducts = [],
     recentOrders = [],
     lowStockProducts = [],
@@ -322,6 +370,11 @@ const DashboardPage = () => {
     : [];
 
   const safeTimeseries = Array.isArray(timeseries) ? timeseries : [];
+  const safeSevenDayTrend = Array.isArray(sevenDayTrend) && sevenDayTrend.length > 0
+    ? sevenDayTrend
+    : Array.isArray(data?.sevenDayTrend)
+    ? data.sevenDayTrend
+    : [];
   const safeTopSellingProducts = Array.isArray(topSellingProducts) ? topSellingProducts : [];
 
   const lowStockCount =
@@ -337,7 +390,7 @@ const DashboardPage = () => {
       variants={containerVariants}
       initial="hidden"
       animate="visible"
-      className="flex-1 p-4 sm:p-6 overflow-y-auto bg-slate-50 dark:bg-slate-950 space-y-6"
+      className="flex-1 p-4 sm:p-6 overflow-y-auto overflow-x-hidden bg-slate-50 dark:bg-slate-950 space-y-6"
     >
       {/* Restock Success Notification Toast */}
       {restockToast && (
@@ -411,14 +464,26 @@ const DashboardPage = () => {
       >
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-              {activeModule === 'FOOTWEAR'
-                ? '👟 Footwear & Shoe Mart Dashboard'
-                : activeModule === 'GARMENTS'
-                ? '👕 Garments & Boutique Dashboard'
-                : activeModule === 'PERFUME'
-                ? '🧪 Perfumery & Attar House Dashboard'
-                : '🛒 Supermart & Kiryana Mart Dashboard'}
+            <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2 flex-wrap">
+              <span>{user?.tenantName || 'Store'}</span>
+              <span className="text-slate-300 dark:text-slate-700 font-normal">•</span>
+              <span className="text-emerald-600 dark:text-emerald-400">
+                {activeModule === 'FOOTWEAR'
+                  ? '👟 Footwear Mart'
+                  : activeModule === 'GARMENTS'
+                  ? '👕 Garments & Boutique'
+                  : activeModule === 'PERFUME'
+                  ? '🧪 Perfumery & Attar'
+                  : activeModule === 'COSMETICS'
+                  ? '💄 Cosmetics & Beauty'
+                  : activeModule === 'RESTAURANT_CAFE'
+                  ? '🍔 Restaurant & Cafe'
+                  : activeModule === 'PHARMACY'
+                  ? '💊 Pharmacy & Medical Store'
+                  : activeModule === 'WHOLESALE'
+                  ? '📦 Wholesale & FMCG Distribution'
+                  : '🛒 Supermart & Kiryana'}
+              </span>
             </h1>
             {isRefreshing && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold bg-brand-50 text-brand-600 dark:bg-brand-950/50 dark:text-brand-400 rounded-full animate-pulse">
@@ -469,7 +534,7 @@ const DashboardPage = () => {
       <motion.div variants={itemVariants} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs">
         <div className="flex items-center space-x-3">
           <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-lg flex-shrink-0">
-            {activeModule === 'FOOTWEAR' ? '👟' : activeModule === 'GARMENTS' ? '👕' : activeModule === 'PERFUME' ? '🧴' : '🛒'}
+            {activeModule === 'FOOTWEAR' ? '👟' : activeModule === 'GARMENTS' ? '👕' : activeModule === 'PERFUME' ? '🧴' : activeModule === 'COSMETICS' ? '💄' : activeModule === 'RESTAURANT_CAFE' ? '🍔' : activeModule === 'PHARMACY' ? '💊' : activeModule === 'WHOLESALE' ? '📦' : '🛒'}
           </div>
           <div>
             <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -481,6 +546,14 @@ const DashboardPage = () => {
                   ? 'Garments & Apparel Boutique'
                   : activeModule === 'PERFUME'
                   ? 'Perfumery & Fragrance House'
+                  : activeModule === 'COSMETICS'
+                  ? 'Cosmetics, Skincare & Beauty Mart'
+                  : activeModule === 'RESTAURANT_CAFE'
+                  ? 'Restaurant, Cafe & Fast Food POS'
+                  : activeModule === 'PHARMACY'
+                  ? 'Pharmacy, Medical Store & Healthcare POS'
+                  : activeModule === 'WHOLESALE'
+                  ? 'Wholesale, FMCG & B2B Distribution POS'
                   : 'Super Mart & Kiryana General Store'}
               </span>
             </div>
@@ -532,7 +605,47 @@ const DashboardPage = () => {
             onOpenPos={() => navigate('/pos')}
           />
         )}
-        {(activeModule === 'GENERAL_STORE' || activeModule === 'SUPERMART' || !activeModule) && (
+        {activeModule === 'COSMETICS' && (
+          <CosmeticsDashboard
+            statsData={statsData}
+            onAddProduct={() => {
+              navigate('/inventory?action=add');
+              setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-product')), 60);
+            }}
+            onOpenPos={() => navigate('/pos')}
+          />
+        )}
+        {activeModule === 'RESTAURANT_CAFE' && (
+          <RestaurantDashboard
+            statsData={statsData}
+            onAddProduct={() => {
+              navigate('/inventory?action=add');
+              setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-product')), 60);
+            }}
+            onOpenPos={() => navigate('/pos')}
+          />
+        )}
+        {activeModule === 'PHARMACY' && (
+          <PharmacyDashboard
+            statsData={statsData}
+            onAddProduct={() => {
+              navigate('/inventory?action=add');
+              setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-product')), 60);
+            }}
+            onOpenPos={() => navigate('/pos')}
+          />
+        )}
+        {activeModule === 'WHOLESALE' && (
+          <WholesaleDashboard
+            statsData={statsData}
+            onAddProduct={() => {
+              navigate('/inventory?action=add');
+              setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-product')), 60);
+            }}
+            onOpenPos={() => navigate('/pos')}
+          />
+        )}
+        {(!['FOOTWEAR', 'GARMENTS', 'PERFUME', 'COSMETICS', 'RESTAURANT_CAFE', 'PHARMACY', 'WHOLESALE'].includes(activeModule)) && (
           <SupermartDashboard
             statsData={statsData}
             onAddProduct={() => {
@@ -730,15 +843,13 @@ const DashboardPage = () => {
                   </span>
                 </div>
 
-                {totalReceivable > 0 && (
-                  <div className="flex items-center gap-2">
-                    <div className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-                    <span className="font-medium text-slate-600 dark:text-slate-400">Market Udhar:</span>
-                    <span className="font-extrabold text-rose-600 dark:text-rose-400">
-                      {formatCurrency(totalReceivable)}
-                    </span>
-                  </div>
-                )}
+                <div className="flex items-center gap-2">
+                  <div className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+                  <span className="font-medium text-slate-600 dark:text-slate-400">Total Market Udhar:</span>
+                  <span className="font-extrabold text-rose-600 dark:text-rose-400">
+                    {formatCurrency(totalReceivable)}
+                  </span>
+                </div>
               </div>
 
               {/* Quick POS New Sale Button */}
@@ -754,7 +865,27 @@ const DashboardPage = () => {
         )}
       </AnimatePresence>
 
-      {/* 2. Main Dynamic Sales & Profit Chart (Reacts strictly to Period) */}
+      {/* 2. 7-Day Sales vs. Net Profit Performance Chart */}
+      <AnimatePresence mode="wait">
+        {isLoading ? (
+          <ChartSkeleton key="skeleton-7day" />
+        ) : (
+          <motion.div
+            key="chart-7day"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.3 }}
+          >
+            <SevenDaySalesProfitChart
+              data={safeSevenDayTrend}
+              isLoading={isLoading}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* 3. Main Dynamic Sales & Profit Chart (Reacts strictly to Period) */}
       <AnimatePresence mode="wait">
         {isLoading ? (
           <ChartSkeleton key="skeleton-chart" />
@@ -765,100 +896,15 @@ const DashboardPage = () => {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.3 }}
-            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs"
           >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-              <div>
-                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4 text-brand-600" />
-                  {activePeriod === 'today' && 'Hourly Sales Velocity (Today)'}
-                  {activePeriod === 'this_week' && 'Weekly Sales & Profit Trajectory (Mon - Sun)'}
-                  {activePeriod === 'this_month' && 'Monthly Revenue & Profit Curve (This Month)'}
-                  {activePeriod === 'custom' && 'Sales & Profit Curve (Custom Date Range)'}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {activePeriod === 'today' && 'Hourly turnover velocity across counter checkouts'}
-                  {activePeriod === 'this_week' && 'Daily revenue totals and net margin split'}
-                  {activePeriod === 'this_month' && 'Cumulative day-by-day turnover for the active month'}
-                  {activePeriod === 'custom' && 'Filtered range sales and profit trend'}
-                </p>
-              </div>
-
-              <div className="flex items-center space-x-4 text-xs font-bold">
-                <span className="flex items-center gap-1.5 text-brand-600 dark:text-brand-400">
-                  <span className="w-3 h-3 rounded-md bg-brand-500 inline-block shadow-sm" /> Sales
-                </span>
-                <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
-                  <span className="w-3 h-3 rounded-md bg-emerald-500 inline-block shadow-sm" /> Profit
-                </span>
-                <Link
-                  to="/reports"
-                  className="text-xs font-bold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1 ml-2"
-                >
-                  <span>Detailed Analytics ➔</span>
-                </Link>
-              </div>
-            </div>
-
-            {/* Dynamic Visualizer Bar Chart */}
-            <div className="h-48 flex items-end justify-between gap-2 sm:gap-3 pt-6 pb-2 px-2 border-b border-slate-100 dark:border-slate-800">
-              {safeTimeseries.length === 0 ? (
-                <div className="w-full h-full flex items-center justify-center text-xs text-slate-400">
-                  No sales recorded for this period yet.
-                </div>
-              ) : (
-                safeTimeseries.map((d, idx) => {
-                  const maxRev = Math.max(
-                    1,
-                    ...safeTimeseries.map((item) => Number(item.revenue || 0))
-                  );
-                  const revHeight = Math.max(
-                    8,
-                    Math.round((Number(d.revenue || 0) / maxRev) * 140)
-                  );
-                  const profitHeight = Math.max(
-                    4,
-                    Math.round((Number(d.profit || 0) / maxRev) * 140)
-                  );
-
-                  return (
-                    <div
-                      key={idx}
-                      className="flex-1 flex flex-col items-center justify-end h-full group relative"
-                    >
-                      {/* Tooltip on hover */}
-                      <div className="absolute -top-12 opacity-0 group-hover:opacity-100 transition-opacity bg-slate-900 text-white text-[10px] rounded-xl py-1.5 px-3 pointer-events-none whitespace-nowrap shadow-xl z-20">
-                        <div className="font-bold">{d.label}</div>
-                        <div>Sales: {formatCurrency(d.revenue || 0)}</div>
-                        <div className="text-emerald-400 font-bold">
-                          Profit: {formatCurrency(d.profit || 0)}
-                        </div>
-                        {d.orders !== undefined && (
-                          <div className="text-slate-300 text-[9px]">{d.orders} orders</div>
-                        )}
-                      </div>
-
-                      <div className="flex items-end gap-1 w-full max-w-[40px]">
-                        {/* Revenue Bar */}
-                        <div
-                          className="flex-1 bg-brand-500 hover:bg-brand-600 dark:bg-brand-600 rounded-t-md transition-all duration-300 shadow-xs"
-                          style={{ height: `${revHeight}px` }}
-                        />
-                        {/* Profit Bar */}
-                        <div
-                          className="flex-1 bg-emerald-500 hover:bg-emerald-600 dark:bg-emerald-600 rounded-t-md transition-all duration-300 shadow-xs"
-                          style={{ height: `${profitHeight}px` }}
-                        />
-                      </div>
-
-                      <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mt-2 truncate w-full text-center">
-                        {d.label}
-                      </span>
-                    </div>
-                  );
-                })
-              )}
-            </div>
+            <HourlySalesVelocityCard
+              timeseries={safeTimeseries}
+              activePeriod={activePeriod}
+              onRefresh={() => fetchDashboardData(activePeriod)}
+              isRefreshing={isRefreshing}
+              lastSyncedAt={lastSyncedAt}
+              stats={statsData}
+            />
           </motion.div>
         )}
       </AnimatePresence>
@@ -867,6 +913,7 @@ const DashboardPage = () => {
       <motion.div variants={itemVariants}>
         <LowStockAlertWidget
           products={safeLowStockProducts}
+          businessType={activeModule}
           onRestockSuccess={handleRestockSuccess}
           isLoading={isLoading}
         />
@@ -1048,17 +1095,10 @@ const DashboardPage = () => {
                           {/* Product thumbnail */}
                           <div className="relative w-11 h-11 rounded-lg overflow-hidden bg-slate-200 dark:bg-slate-700 flex-shrink-0">
                             <img
-                              src={
-                                p.image ||
-                                'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200&auto=format&fit=crop'
-                              }
+                              src={getSafeImageUrl(p.image, p.category, p.title)}
                               alt={p.title}
                               className="w-full h-full object-cover"
-                              onError={(e) => {
-                                e.target.onerror = null;
-                                e.target.src =
-                                  'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200&auto=format&fit=crop';
-                              }}
+                              onError={(e) => handleImageError(e, p.category, p.title)}
                             />
                             <span className="absolute bottom-0 right-0 px-1 text-[8px] font-black bg-slate-900/80 text-white rounded-tl">
                               #{idx + 1}

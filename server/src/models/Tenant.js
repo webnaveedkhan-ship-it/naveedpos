@@ -22,6 +22,11 @@ const tenantSchema = new mongoose.Schema(
       lowercase: true,
       trim: true,
     },
+    ownerName: {
+      type: String,
+      default: '',
+      trim: true,
+    },
     phone: {
       type: String,
       default: '',
@@ -34,18 +39,29 @@ const tenantSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['trial', 'active', 'suspended', 'expired'],
+      enum: ['trial', 'active', 'pending', 'suspended', 'expired'],
       default: 'trial',
       index: true,
     },
+    isApproved: {
+      type: Boolean,
+      default: true,
+    },
+    accessAllowed: {
+      type: Boolean,
+      default: true,
+    },
     plan: {
       type: String,
-      enum: ['trial', 'basic', 'standard', 'premium', 'monthly', 'yearly'],
       default: 'trial',
+    },
+    tierId: {
+      type: String,
+      default: '',
     },
     businessType: {
       type: String,
-      enum: ['FOOTWEAR', 'GARMENTS', 'GENERAL_STORE', 'PERFUME'],
+      enum: ['FOOTWEAR', 'GARMENTS', 'GENERAL_STORE', 'SUPERMARKET', 'PERFUME', 'COSMETICS', 'RESTAURANT_CAFE', 'PHARMACY', 'WHOLESALE'],
       default: 'GENERAL_STORE',
       index: true,
     },
@@ -86,7 +102,7 @@ const tenantSchema = new mongoose.Schema(
       },
       receiptHeader: {
         type: String,
-        default: 'Al-Madina Super Store',
+        default: 'My Retail Store',
       },
       receiptFooter: {
         type: String,

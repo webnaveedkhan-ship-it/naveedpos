@@ -1,7 +1,11 @@
 const mongoose = require('mongoose');
 const memoryStore = require('./memoryStore');
+const fixMongoIndexes = require('../utils/fixMongoIndexes');
+const ensureSuperAdmin = require('../utils/ensureSuperAdmin');
 
 let isListenersAttached = false;
+
+const isMemoryMode = () => Boolean(global.useMemoryStore || !mongoose.connection || mongoose.connection.readyState !== 1);
 
 const attachConnectionListeners = () => {
   if (isListenersAttached) return;
@@ -57,6 +61,10 @@ const connectDB = async () => {
     console.log(`🚀 [MongoDB Connected]: Host: ${conn.connection.host} | DB: ${conn.connection.name}`);
     attachConnectionListeners();
     global.useMemoryStore = false;
+    // Auto-heal indexes and backfill missing sku/barcode fields
+    fixMongoIndexes().catch(() => {});
+    // Auto-provision and synchronize exclusive Super Admin
+    ensureSuperAdmin().catch((e) => console.warn('ensureSuperAdmin error:', e.message));
     return true;
   } catch (error) {
     // Cleanly disconnect so Mongoose does not loop in background retrying 127.0.0.1:27017
@@ -65,6 +73,7 @@ const connectDB = async () => {
         await mongoose.disconnect();
       }
     } catch (_) {}
+    mongoose.set('bufferCommands', false);
 
     console.log(`\n==================================================`);
     console.log(`⚡ [NaveedPOS Data Store]: High-Performance In-Memory Engine Active`);
@@ -75,8 +84,10 @@ const connectDB = async () => {
 
     await memoryStore.init();
     global.useMemoryStore = true;
+    ensureSuperAdmin().catch((e) => console.warn('ensureSuperAdmin error:', e.message));
     return false;
   }
 };
 
 module.exports = connectDB;
+module.exports.isMemoryMode = isMemoryMode;

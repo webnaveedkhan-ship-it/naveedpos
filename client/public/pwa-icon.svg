@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#020617" />
+    </linearGradient>
+    <linearGradient id="brandGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#059669" />
+    </linearGradient>
+    <linearGradient id="sparkGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#f59e0b" />
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#059669" flood-opacity="0.35" />
+    </filter>
+  </defs>
+
+  <!-- Background Base with rounded square for standard / desktop icon -->
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+  <rect width="504" height="504" x="4" y="4" rx="108" fill="none" stroke="#1e293b" stroke-width="4" stroke-opacity="0.8" />
+
+  <!-- Outer Glowing Terminal Plate -->
+  <rect x="76" y="86" width="360" height="340" rx="44" fill="#1e293b" fill-opacity="0.6" stroke="#334155" stroke-width="3" filter="url(#shadow)" />
+
+  <!-- Screen / Display of the POS Terminal -->
+  <rect x="108" y="118" width="296" height="154" rx="24" fill="#0f172a" stroke="#059669" stroke-width="3" stroke-opacity="0.6" />
+
+  <!-- Bold Modern 'N' Logo + POS Pulse Bar inside Display -->
+  <path d="M152 238 V152 L224 238 V152" fill="none" stroke="url(#brandGrad)" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" />
+  
+  <!-- Digital Receipt / Price Tape Line -->
+  <line x1="252" y1="162" x2="368" y2="162" stroke="#34d399" stroke-width="12" stroke-linecap="round" />
+  <line x1="252" y1="192" x2="340" y2="192" stroke="#6ee7b7" stroke-width="10" stroke-linecap="round" stroke-opacity="0.8" />
+  <line x1="252" y1="222" x2="310" y2="222" stroke="#a7f3d0" stroke-width="8" stroke-linecap="round" stroke-opacity="0.6" />
+
+  <!-- Hardware Keypad Area -->
+  <circle cx="160" cy="320" r="18" fill="#334155" />
+  <circle cx="216" cy="320" r="18" fill="#334155" />
+  <circle cx="272" cy="320" r="18" fill="#334155" />
+  
+  <circle cx="160" cy="374" r="18" fill="#334155" />
+  <circle cx="216" cy="374" r="18" fill="#334155" />
+  <circle cx="272" cy="374" r="18" fill="#334155" />
+
+  <!-- Big Emerald Checkout / Accept Action Key -->
+  <rect x="320" y="302" width="84" height="90" rx="20" fill="url(#brandGrad)" />
+  <path d="M344 348 L358 362 L382 334" fill="none" stroke="#0f172a" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+
+  <!-- Fast Sync Lightning Bolt in Top Corner -->
+  <path d="M424 74 L396 114 H418 L404 146 L444 102 H420 Z" fill="url(#sparkGrad)" />
+</svg>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { khataService } from '../services/api';
+import { cacheCustomers, getCachedCustomers, queueOfflineKhata } from '../utils/offlineDb';
 import { formatCurrency, PAKISTANI_BANKNOTES } from '../utils/currency';
 import { useAuth } from '../context/AuthContext';
 import { getWhatsAppReminderUrl, getWhatsAppKhataReceiptUrl } from '../utils/whatsapp';
@@ -32,8 +33,8 @@ import {
 } from 'lucide-react';
 
 const KhataPage = () => {
-  const { tenantName, planLimits } = useAuth();
-  const storeName = tenantName || 'Al-Madina Super Store';
+  const { user, tenantName, planLimits } = useAuth();
+  const storeName = tenantName || user?.tenantName || user?.storeName || 'My Store';
   const [metrics, setMetrics] = useState(null);
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -78,6 +79,7 @@ const KhataPage = () => {
 
   // Passbook / Statement Modal
   const [statementCustomer, setStatementCustomer] = useState(null);
+  const tenantId = user?.tenantId || user?._id || localStorage.getItem('naveedpos_tenant_id') || 'default_store';
 
   const fetchKhataData = useCallback(async () => {
     try {
@@ -111,12 +113,44 @@ const KhataPage = () => {
           ? customerRes.data.data
           : [];
         setCustomers(list);
+        if (list.length > 0) {
+          await cacheCustomers(tenantId, list);
+        }
       } else {
-        setCustomers((prev) => (Array.isArray(prev) ? prev : []));
+        // Fallback to IndexedDB cached customers
+        const cached = await getCachedCustomers(tenantId);
+        if (cached && cached.length > 0) {
+          const filtered = searchTerm
+            ? cached.filter(
+                (c) =>
+                  (c.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+                  (c.phone || '').includes(searchTerm)
+              )
+            : cached;
+          setCustomers(filtered);
+        } else {
+          setCustomers((prev) => (Array.isArray(prev) ? prev : []));
+        }
       }
     } catch (err) {
-      console.error('Failed to load Khata data:', err);
-      setCustomers([]);
+      console.warn('Failed to load Khata data from server, trying cache:', err);
+      try {
+        const cached = await getCachedCustomers(tenantId);
+        if (cached && cached.length > 0) {
+          const filtered = searchTerm
+            ? cached.filter(
+                (c) =>
+                  (c.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+                  (c.phone || '').includes(searchTerm)
+              )
+            : cached;
+          setCustomers(filtered);
+        } else {
+          setCustomers([]);
+        }
+      } catch (_) {
+        setCustomers([]);
+      }
       setMetrics((prev) => prev || {
         totalMarketDebt: 0,
         totalDebtorsCount: 0,
@@ -126,10 +160,22 @@ const KhataPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [searchTerm]);
+  }, [searchTerm, tenantId]);
 
   useEffect(() => {
     fetchKhataData();
+  }, [fetchKhataData]);
+
+  // Sync / refresh Khata when back online or queue changed
+  useEffect(() => {
+    const handleReconnected = () => fetchKhataData();
+    const handleQueueChanged = () => fetchKhataData();
+    window.addEventListener('online', handleReconnected);
+    window.addEventListener('offline-queue-changed', handleQueueChanged);
+    return () => {
+      window.removeEventListener('online', handleReconnected);
+      window.removeEventListener('offline-queue-changed', handleQueueChanged);
+    };
   }, [fetchKhataData]);
 
   // Handle direct navigation shortcuts (?action=add or custom event)
@@ -209,15 +255,67 @@ const KhataPage = () => {
     }
 
     setWasooliSubmitting(true);
-    try {
-      const res = await khataService.recordPayment(customerId, {
+    const prevDebt = Number(currentSelected?.totalDebt ?? currentSelected?.netBalance ?? 0);
+    const newDebt = Math.max(0, prevDebt - payAmount);
+
+    const completeWasooliLocally = async () => {
+      const clientTxnId = `off_kht_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+      await queueOfflineKhata(tenantId, customerId, {
+        clientTxnId,
         amount: payAmount,
         notes: wasooliNotes,
         paymentMethod: wasooliMode,
       });
 
-      const prevDebt = res?.data?.previousDebt ?? Number(currentSelected?.totalDebt ?? currentSelected?.netBalance ?? 0);
-      const newDebt = res?.data?.currentDebt ?? Math.max(0, prevDebt - payAmount);
+      // Optimistically update customer balance locally
+      setCustomers((prev) =>
+        prev.map((c) =>
+          c._id === customerId
+            ? { ...c, totalDebt: newDebt, netBalance: newDebt }
+            : c
+        )
+      );
+
+      setActiveReceipt({
+        type: 'PAYMENT_RECEIVED',
+        receiptNumber: `WAS-OFF-${Date.now().toString().slice(-6)}`,
+        date: new Date().toISOString(),
+        customerName: currentSelected.name,
+        customerPhone: currentSelected.phone,
+        amount: payAmount,
+        paymentMethod: wasooliMode,
+        previousDebt: prevDebt,
+        balanceAfter: newDebt,
+        currentDebt: newDebt,
+        notes: (wasooliNotes ? wasooliNotes + ' ' : '') + '(Saved Offline)',
+        storeName: storeName,
+        isOffline: true,
+      });
+      setIsReceiptOpen(true);
+      setWasooliCustomer(null);
+      setWasooliAmount('');
+      setWasooliNotes('');
+      window.dispatchEvent(new CustomEvent('khata-updated'));
+      window.dispatchEvent(new CustomEvent('offline-queue-changed', { detail: { tenantId } }));
+    };
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      await completeWasooliLocally();
+      setWasooliSubmitting(false);
+      return;
+    }
+
+    try {
+      const clientTxnId = `kht_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+      const res = await khataService.recordPayment(customerId, {
+        amount: payAmount,
+        notes: wasooliNotes,
+        paymentMethod: wasooliMode,
+        clientTxnId,
+      });
+
+      const serverPrevDebt = res?.data?.previousDebt ?? prevDebt;
+      const serverNewDebt = res?.data?.currentDebt ?? newDebt;
       const tx = res?.data?.transaction;
 
       setActiveReceipt({
@@ -228,9 +326,9 @@ const KhataPage = () => {
         customerPhone: currentSelected.phone,
         amount: payAmount,
         paymentMethod: wasooliMode,
-        previousDebt: prevDebt,
-        balanceAfter: newDebt,
-        currentDebt: newDebt,
+        previousDebt: serverPrevDebt,
+        balanceAfter: serverNewDebt,
+        currentDebt: serverNewDebt,
         notes: wasooliNotes || 'Payment Received (Wasooli)',
         storeName: storeName,
       });
@@ -240,8 +338,21 @@ const KhataPage = () => {
       setWasooliAmount('');
       setWasooliNotes('');
       fetchKhataData();
+      window.dispatchEvent(new CustomEvent('khata-updated'));
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to record wasooli payment');
+      console.warn('Network issue recording wasooli, checking offline fallback:', err);
+      const isNetFail =
+        !navigator.onLine ||
+        !err.response ||
+        err.code === 'ERR_NETWORK' ||
+        err.code === 'ECONNABORTED' ||
+        err.message?.includes('Network');
+
+      if (isNetFail) {
+        await completeWasooliLocally();
+      } else {
+        alert(err.response?.data?.message || 'Failed to record wasooli payment');
+      }
     } finally {
       setWasooliSubmitting(false);
     }
@@ -307,6 +418,7 @@ const KhataPage = () => {
       setUdharOrderNumber('');
       setUdharNotes('');
       fetchKhataData();
+      window.dispatchEvent(new CustomEvent('khata-updated'));
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to record udhar / note paid');
     } finally {
@@ -502,7 +614,7 @@ const KhataPage = () => {
   const totalReceivable = statsData.totalReceivable ?? statsData.totalMarketDebt ?? statsData.totalUdhar ?? 0;
 
   return (
-    <div className="flex-1 p-6 overflow-y-auto bg-slate-50 dark:bg-slate-950 space-y-6">
+    <div className="flex-1 p-4 sm:p-6 overflow-y-auto overflow-x-hidden bg-slate-50 dark:bg-slate-950 space-y-6">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>

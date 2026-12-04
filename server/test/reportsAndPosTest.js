@@ -42,7 +42,7 @@ const runTests = async () => {
     return { req, res };
   };
 
-  const storeAdmin = memoryStore.users.find((u) => u.role === 'STORE_ADMIN' && u.tenantId === 'tenant_1');
+  const storeAdmin = memoryStore.users.find((u) => (u.role === 'STORE_ADMIN' || u.role === 'STORE_OWNER') && u.tenantId === 'tenant_1');
   assert(!!storeAdmin, 'Store Admin user exists for tenant_1');
 
   // TEST 1: Daily Sales Report (GET /api/reports/sales?period=today)

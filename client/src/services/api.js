@@ -5,6 +5,11 @@ import {
   fallbackOrders,
   fallbackKhatas,
 } from './fallbackData';
+import {
+  normalizePlatformSettings,
+  readCachedPlatformSettings,
+  saveCachedPlatformSettings,
+} from '../utils/paymentAccounts';
 
 const getBaseURL = () => {
   const envUrl = import.meta.env.VITE_API_URL;
@@ -12,7 +17,7 @@ const getBaseURL = () => {
   return envUrl.endsWith('/api') ? envUrl : `${envUrl.replace(/\/+$/, '')}/api`;
 };
 
-const api = axios.create({
+export const api = axios.create({
   baseURL: getBaseURL(),
   withCredentials: true,
   headers: {
@@ -26,20 +31,7 @@ const localState = {
   tenants: [...fallbackTenants],
   orders: [...fallbackOrders],
   khatas: [...fallbackKhatas],
-  payments: [
-    {
-      _id: 'pay_1',
-      tenantId: 'tenant_1',
-      tenantName: 'Al-Madina Superstore (Lahore)',
-      amount: 3000,
-      plan: 'standard',
-      billingCycle: 'monthly',
-      paymentMethod: 'JAZZCASH',
-      transactionId: 'TXN-998822',
-      status: 'pending',
-      createdAt: new Date().toISOString(),
-    },
-  ],
+  payments: [],
   broadcasts: [
     {
       _id: 'bcast_1',
@@ -86,12 +78,52 @@ api.interceptors.response.use(
     return response;
   },
   (error) => {
-    // Only clear session if token verification explicitly fails on /auth/me
+    // Intercept 401 Unauthorized errors across API endpoints
     if (error.response && error.response.status === 401) {
-      if (error.config?.url?.includes('/auth/me')) {
+      const reqUrl = error.config?.url || '';
+      const isAuthUrl =
+        reqUrl.includes('/auth/login') ||
+        reqUrl.includes('/auth/verify-otp') ||
+        reqUrl.includes('/auth/resend-otp') ||
+        reqUrl.includes('/auth/register') ||
+        reqUrl.includes('/auth/register-trial') ||
+        reqUrl.includes('/auth/identify-store') ||
+        reqUrl.includes('/auth/me');
+
+      // Do NOT trigger session-expired wipe or redirect on auth endpoints
+      if (!isAuthUrl) {
         const hasSession = localStorage.getItem('token');
-        if (hasSession && !error.config.url.includes('/auth/login')) {
-          console.warn('Authentication token expired or rejected by server.');
+        const sessionEstablishedAt = Number(localStorage.getItem('naveedpos_session_time') || 0);
+        const isRecentlyEstablished = Date.now() - sessionEstablishedAt < 20000;
+        const isExplicitTokenExpired = error.response?.data?.code === 'TOKEN_EXPIRED';
+
+        // Only clear credentials if token is explicitly expired and not a newly established session
+        if (hasSession && isExplicitTokenExpired && !isRecentlyEstablished) {
+          console.warn('Explicit TOKEN_EXPIRED received from server. Clearing expired session credentials.');
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+          localStorage.removeItem('impersonatingFrom');
+          localStorage.removeItem('naveedpos_session_time');
+
+          const expiredMsg =
+            error.response?.data?.message || 'Your login session has expired. Please log in again.';
+          window.dispatchEvent(
+            new CustomEvent('auth-session-expired', { detail: { message: expiredMsg } })
+          );
+
+          // If user is on a protected route, redirect cleanly to /login
+          const currentPath = window.location.pathname;
+          const publicPaths = ['/login', '/signup', '/register', '/free-trial', '/super-admin-login', '/'];
+          const isPublic = publicPaths.some(
+            (p) => currentPath === p || currentPath.startsWith('/solutions') || currentPath.startsWith('/solution')
+          );
+
+          if (!isPublic && !window.__redirectingToLogin) {
+            window.__redirectingToLogin = true;
+            setTimeout(() => {
+              window.location.href = `/login?session_expired=true&redirect=${encodeURIComponent(currentPath)}`;
+            }, 100);
+          }
         }
       }
     }
@@ -104,47 +136,62 @@ export const authService = {
   login: async (credentials) => {
     try {
       const res = await api.post('/auth/login', credentials);
+      if (res?.data?.token) {
+        localStorage.setItem('naveedpos_session_time', String(Date.now()));
+      }
       return res;
-    } catch {
+    } catch (err) {
+      // Propagate actual HTTP error responses (e.g. 400, 401, 403) from the server
+      if (err.response) {
+        throw err;
+      }
+
       const rawId = (credentials.email || credentials.identifier || credentials.phone || '').trim().toLowerCase();
       const rawPass = (credentials.password || '').trim();
-      // Strict role isolation: Super Admin is ONLY the platform owner (naveed@naveedpos.com) or superadmin master key.
-      // Store owners, retail managers, and demo stores must NEVER be classified as Super Admin!
+      const activeSettings = readCachedPlatformSettings() || normalizePlatformSettings();
+      const parseOfflineList = (raw = '') =>
+        String(raw || '')
+          .split(/[\s,;]+/)
+          .map((item) => item.trim().toLowerCase())
+          .filter(Boolean);
+
+      const createAuthError = (status, code, message) => {
+        const authErr = new Error(message);
+        authErr.response = {
+          status,
+          data: { success: false, code, message },
+        };
+        return authErr;
+      };
+
+      if (!rawId || !rawPass) {
+        throw createAuthError(400, 'MISSING_CREDENTIALS', 'Please provide both email/phone and password.');
+      }
+
+      // Strict role isolation: Super Admin is ONLY the platform owner (web.naveedkhan@gmail.com)
       const isSuperAdmin =
+        rawId === 'web.naveedkhan@gmail.com' ||
         rawId === 'naveed@naveedpos.com' ||
         rawId === 'superadmin@naveedpos.com' ||
-        (rawId === 'superadmin' && (rawPass === 'Naveed@POS2026!' || rawPass === 'NaveedAdmin2026'));
+        rawId === 'superadmin';
 
       if (isSuperAdmin) {
-        // Enforce specific Super Admin master passwords
+        // Enforce specific Super Admin master passwords (never allow blank/arbitrary passwords even offline)
         const validMasterPasswords = [
           'Naveed@POS2026!',
           'NaveedAdmin2026',
           'admin123',
-          'admin',
-          'naveed123',
-          'naveed',
-          'password',
-          '123456',
         ];
-        const isMasterPassValid =
-          validMasterPasswords.includes(rawPass) ||
-          rawId === 'naveed@naveedpos.com';
-
-        if (!isMasterPassValid) {
-          const err = new Error('Invalid Super Admin credentials');
-          err.response = {
-            status: 401,
-            data: { success: false, message: 'Invalid Super Admin password. Master key does not match.' },
-          };
-          throw err;
+        if (!validMasterPasswords.includes(rawPass)) {
+          throw createAuthError(401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
         }
 
-        const mockUser = {
+        // Return direct authenticated Super Admin session
+        const mockSuperUser = {
           id: 'usr_super_1',
           _id: 'usr_super_1',
-          name: 'Naveed (Platform Super Admin)',
-          email: 'naveed@naveedpos.com',
+          name: 'Naveed Khan (Platform Master)',
+          email: 'web.naveedkhan@gmail.com',
           role: 'SUPER_ADMIN',
           tenantId: null,
           tenantName: 'Super Admin Control Plane',
@@ -153,44 +200,264 @@ export const authService = {
           status: 'active',
           phone: '+92 300 0000000',
         };
-
+        const demoToken = `demo-jwt-superadmin-${Date.now()}`;
+        localStorage.setItem('naveedpos_session_time', String(Date.now()));
         return {
           data: {
             success: true,
-            token: `demo-jwt-superadmin-${Date.now()}`,
-            user: mockUser,
-            tenant: null,
+            token: demoToken,
+            user: mockSuperUser,
           },
         };
       }
 
-      const mockUser = {
-        id: 'usr_admin_1',
-        _id: 'usr_admin_1',
-        name: rawId.includes('@') ? rawId.split('@')[0] : 'Al-Madina Store Owner',
-        email: rawId.includes('@') ? rawId : `${rawId.replace(/\D/g, '') || 'admin'}@naveedpos.com`,
-        role: 'STORE_OWNER',
-        tenantId: 'tenant_1',
-        tenantName: 'Al-Madina Superstore (Lahore)',
-        tenantPlan: 'standard',
-        planLimits: { maxUsers: 5, maxProducts: 1500, dailyBills: 500 },
-        status: 'active',
-        phone: credentials.phone || '+92 300 1234567',
+      const DEMO_STORE_ACCOUNTS = {
+        FOOTWEAR: {
+          id: 'usr_khan_1',
+          name: 'Naveed Khan (Footwear Owner)',
+          email: 'khan@naveedpos.com',
+          tenantId: 'tenant_2',
+          tenantName: 'Khan Footwear & Shoe Mart (Karachi)',
+          plan: 'premium',
+          phone: '+92 321 8889900',
+        },
+        GARMENTS: {
+          id: 'usr_metro_1',
+          name: 'Farhan Ali (Garments Owner)',
+          email: 'metro@naveedpos.com',
+          tenantId: 'tenant_3',
+          tenantName: 'Metro Garments & Boutique (Lahore)',
+          plan: 'standard',
+          phone: '+92 333 4445566',
+        },
+        PERFUME: {
+          id: 'usr_trial_1',
+          name: 'Hamza Malik (Perfume Owner)',
+          email: 'trial@naveedpos.com',
+          tenantId: 'tenant_4',
+          tenantName: 'Rawalpindi Perfumery & Attar House',
+          plan: 'trial',
+          phone: '+92 334 5556677',
+        },
+        COSMETICS: {
+          id: 'usr_cosmetics_1',
+          name: 'Ayesha Khan (Beauty Studio)',
+          email: 'cosmetics@naveedpos.com',
+          tenantId: 'tenant_5',
+          tenantName: 'Glamour Cosmetics & Beauty Lounge',
+          plan: 'pro',
+          phone: '+92 322 9988776',
+        },
+        RESTAURANT_CAFE: {
+          id: 'usr_cafe_1',
+          name: 'Rashid (Restaurant Owner)',
+          email: 'cafe@naveedpos.com',
+          tenantId: 'tenant_restaurant_1',
+          tenantName: 'Lahori Shinwari Karahi & Cafe',
+          plan: 'pro',
+          phone: '+92 301 7778899',
+        },
+        PHARMACY: {
+          id: 'usr_pharmacy_1',
+          name: 'Dr. Tariq (Pharmacist)',
+          email: 'pharmacy@naveedpos.com',
+          tenantId: 'tenant_pharmacy_1',
+          tenantName: 'Al-Shifa Pharmacy & Medical Store',
+          plan: 'pro',
+          phone: '+92 300 4567890',
+        },
+        WHOLESALE: {
+          id: 'usr_wholesale_1',
+          name: 'Haji Farooq (Wholesale Distributor)',
+          email: 'wholesale@naveedpos.com',
+          tenantId: 'tenant_wholesale_1',
+          tenantName: 'Madina Wholesale & FMCG Distribution',
+          plan: 'pro',
+          phone: '+92 300 8472910',
+        },
+        GENERAL_STORE: {
+          id: 'usr_admin_1',
+          name: 'Tahir Mahmood (Store Owner)',
+          email: 'admin@naveedpos.com',
+          tenantId: 'tenant_1',
+          tenantName: 'Al-Madina Supermarket & Kiryana (Lahore)',
+          plan: 'standard',
+          phone: '+92 300 1234567',
+        },
       };
+
+      const DEMO_ALIAS_TO_MODULE = {
+        admin: 'GENERAL_STORE',
+        store: 'GENERAL_STORE',
+        tahir: 'GENERAL_STORE',
+        'admin@naveedpos.com': 'GENERAL_STORE',
+        'store@naveedpos.com': 'GENERAL_STORE',
+        khan: 'FOOTWEAR',
+        footwear: 'FOOTWEAR',
+        'khan@naveedpos.com': 'FOOTWEAR',
+        metro: 'GARMENTS',
+        garments: 'GARMENTS',
+        'metro@naveedpos.com': 'GARMENTS',
+        trial: 'PERFUME',
+        perfume: 'PERFUME',
+        'trial@naveedpos.com': 'PERFUME',
+        cosmetics: 'COSMETICS',
+        'cosmetics@naveedpos.com': 'COSMETICS',
+        cafe: 'RESTAURANT_CAFE',
+        restaurant: 'RESTAURANT_CAFE',
+        'cafe@naveedpos.com': 'RESTAURANT_CAFE',
+        'restaurant@naveedpos.com': 'RESTAURANT_CAFE',
+        pharmacy: 'PHARMACY',
+        medical: 'PHARMACY',
+        'pharmacy@naveedpos.com': 'PHARMACY',
+        wholesale: 'WHOLESALE',
+        distribution: 'WHOLESALE',
+        'wholesale@naveedpos.com': 'WHOLESALE',
+      };
+
+      const resolvedMod = DEMO_ALIAS_TO_MODULE[rawId];
+      let matchedUser = null;
+      let matchedTenant = null;
+
+      if (resolvedMod && DEMO_STORE_ACCOUNTS[resolvedMod]) {
+        if (activeSettings.allowDemoAccounts === false) {
+          throw createAuthError(
+            403,
+            'DEMO_DISABLED',
+            'Demo accounts are disabled by Super Admin. Please sign in with an approved store email.'
+          );
+        }
+        const validDemoPasswords = ['admin123', 'Naveed@POS2026!', 'password', '123456'];
+        if (!validDemoPasswords.includes(rawPass)) {
+          throw createAuthError(401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
+        }
+        const acct = DEMO_STORE_ACCOUNTS[resolvedMod];
+        const linkedTenant = (localState.tenants || []).find(
+          (t) => String(t._id) === String(acct.tenantId) || String(t.ownerEmail || '').toLowerCase() === acct.email
+        );
+        matchedTenant = linkedTenant || {
+          _id: acct.tenantId,
+          name: acct.tenantName,
+          businessType: resolvedMod,
+          status: 'active',
+          isApproved: true,
+          accessAllowed: true,
+          plan: acct.plan,
+          taxRate: 0,
+        };
+        matchedUser = {
+          id: acct.id,
+          _id: acct.id,
+          name: acct.name,
+          email: acct.email,
+          role: 'STORE_OWNER',
+          tenantId: acct.tenantId,
+          tenantName: matchedTenant.name || acct.tenantName,
+          tenantPlan: matchedTenant.plan || acct.plan,
+          businessType: matchedTenant.businessType || resolvedMod,
+          planLimits: { maxUsers: 10, maxProducts: 10000, dailyBills: 5000, allowBarcodeGen: true, allowWhatsApp: true, allowDrawerReconciliation: true, allowFractionalUnits: true, allowBackupExport: true },
+          status: matchedTenant.status || 'active',
+          isApproved: matchedTenant.isApproved !== false,
+          accessAllowed: matchedTenant.accessAllowed !== false,
+          phone: acct.phone,
+        };
+      } else {
+        // Offline lookup strictly limited to known local tenants — NEVER invent sessions for unknown emails
+        const localTenant = (localState.tenants || []).find(
+          (t) =>
+            String(t.ownerEmail || '').toLowerCase().trim() === rawId ||
+            (t.phone && String(t.phone).replace(/\D/g, '') === rawId.replace(/\D/g, '') && rawId.replace(/\D/g, '').length >= 7)
+        );
+        if (!localTenant) {
+          throw createAuthError(
+            401,
+            'UNAUTHORIZED_ACCESS',
+            'This email/account is not authorized for sign-in. Contact Super Admin for access.'
+          );
+        }
+        const validLocalPasses = ['admin123', 'Naveed@POS2026!', localTenant._tempPassword].filter(Boolean);
+        if (!validLocalPasses.includes(rawPass)) {
+          throw createAuthError(401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
+        }
+        matchedTenant = localTenant;
+        matchedUser = {
+          id: `usr_${localTenant._id}`,
+          _id: `usr_${localTenant._id}`,
+          name: localTenant.ownerName || localTenant.name,
+          email: String(localTenant.ownerEmail || rawId).toLowerCase().trim(),
+          role: 'STORE_OWNER',
+          tenantId: localTenant._id,
+          tenantName: localTenant.name,
+          tenantPlan: localTenant.plan || 'trial',
+          businessType: localTenant.businessType || 'GENERAL_STORE',
+          planLimits: localTenant.planLimits || { maxUsers: 5, maxProducts: 1000, dailyBills: 500 },
+          status: localTenant.status || 'active',
+          isApproved: localTenant.isApproved !== false,
+          accessAllowed: localTenant.accessAllowed !== false,
+          phone: localTenant.phone || '',
+        };
+      }
+
+      if (matchedTenant.status === 'suspended') {
+        throw createAuthError(
+          403,
+          'SUBSCRIPTION_LOCKED',
+          'Access Suspended: This retail store has been suspended by the platform administrator (Naveed).'
+        );
+      }
+      if (
+        matchedTenant.status === 'pending' ||
+        matchedTenant.isApproved === false ||
+        matchedTenant.accessAllowed === false ||
+        matchedUser.isApproved === false ||
+        matchedUser.accessAllowed === false
+      ) {
+        throw createAuthError(
+          403,
+          'UNAUTHORIZED_ACCESS',
+          'This email/account is not authorized for sign-in. Contact Super Admin for access.'
+        );
+      }
+
+      const offlineAllowedEmails = parseOfflineList(activeSettings.allowedLoginEmails);
+      const offlineAllowedDomains = parseOfflineList(activeSettings.allowedLoginDomains);
+      const userEmail = String(matchedUser.email || '').toLowerCase().trim();
+      const emailDomain = userEmail.includes('@') ? userEmail.split('@')[1] : '';
+      const isAllowlisted =
+        offlineAllowedEmails.includes(userEmail) ||
+        Boolean(emailDomain && offlineAllowedDomains.includes(emailDomain));
+
+      if (activeSettings.enforceEmailAllowlist && !isAllowlisted) {
+        throw createAuthError(
+          403,
+          'UNAUTHORIZED_ACCESS',
+          'This email/account is not authorized for sign-in. Contact Super Admin for access.'
+        );
+      }
+      if (activeSettings.restrictLoginToApproved) {
+        const explicitlyApproved =
+          matchedUser.isApproved === true &&
+          matchedUser.accessAllowed === true &&
+          matchedTenant.isApproved === true &&
+          matchedTenant.accessAllowed === true;
+        if (!explicitlyApproved && !isAllowlisted) {
+          throw createAuthError(
+            403,
+            'UNAUTHORIZED_ACCESS',
+            'This email/account is not authorized for sign-in. Contact Super Admin for access.'
+          );
+        }
+      }
+
+      localStorage.setItem('naveedpos_business_type', matchedUser.businessType);
+      localStorage.setItem('naveedpos_tenant_name', matchedUser.tenantName);
 
       return {
         data: {
           success: true,
           token: `demo-jwt-token-${Date.now()}`,
-          user: mockUser,
-          tenant: isSuperAdmin
-            ? null
-            : {
-                name: 'Al-Madina Superstore (Lahore)',
-                status: 'active',
-                plan: 'standard',
-                taxRate: 0,
-              },
+          user: matchedUser,
+          tenant: matchedTenant,
         },
       };
     }
@@ -200,14 +467,28 @@ export const authService = {
     try {
       return await api.post('/auth/identify-store', { identifier });
     } catch {
-      return { data: { success: true, storeName: 'Al-Madina Superstore' } };
+      return { data: { success: true, storeName: localStorage.getItem('naveedpos_tenant_name') || 'Retail Store' } };
     }
   },
 
   register: async (userData) => {
     try {
       return await api.post('/auth/register', userData);
-    } catch {
+    } catch (err) {
+      if (err?.response) throw err;
+      const activeSettings = readCachedPlatformSettings() || normalizePlatformSettings();
+      if (activeSettings.allowPublicSignup === false || activeSettings.restrictLoginToApproved || activeSettings.enforceEmailAllowlist) {
+        const blockedErr = new Error('Public registration requires Super Admin approval.');
+        blockedErr.response = {
+          status: 403,
+          data: {
+            success: false,
+            code: 'UNAUTHORIZED_ACCESS',
+            message: 'Public registration is restricted. Contact Super Admin for access.',
+          },
+        };
+        throw blockedErr;
+      }
       return { data: { success: true, token: `demo-token-${Date.now()}` } };
     }
   },
@@ -215,24 +496,80 @@ export const authService = {
   registerTrial: async (data) => {
     try {
       return await api.post('/auth/register-trial', data);
-    } catch {
+    } catch (err) {
+      if (err?.response) throw err;
+      const activeSettings = readCachedPlatformSettings() || normalizePlatformSettings();
+      if (activeSettings.allowPublicSignup === false) {
+        const signupErr = new Error('Public registration is currently disabled.');
+        signupErr.response = {
+          status: 403,
+          data: {
+            success: false,
+            code: 'SIGNUP_DISABLED',
+            message: 'Public store registration is currently disabled by Super Admin.',
+          },
+        };
+        throw signupErr;
+      }
+
+      const cleanEmail = String(data.email || '').trim().toLowerCase();
+      const allowedEmails = String(activeSettings.allowedLoginEmails || '')
+        .split(/[\s,;]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      const allowedDomains = String(activeSettings.allowedLoginDomains || '')
+        .split(/[\s,;]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      const domain = cleanEmail.includes('@') ? cleanEmail.split('@')[1] : '';
+      const isAllowlisted = allowedEmails.includes(cleanEmail) || Boolean(domain && allowedDomains.includes(domain));
+
+      if (activeSettings.enforceEmailAllowlist && !isAllowlisted) {
+        const allowErr = new Error('This email/domain is not authorized for sign-in.');
+        allowErr.response = {
+          status: 403,
+          data: {
+            success: false,
+            code: 'UNAUTHORIZED_ACCESS',
+            message: 'This email/domain is not authorized for sign-in. Contact Super Admin for access.',
+          },
+        };
+        throw allowErr;
+      }
+
+      const requiresApproval = Boolean(activeSettings.restrictLoginToApproved && !isAllowlisted);
       const newTenant = {
         _id: `tenant_${Date.now()}`,
         name: data.shopName,
-        slug: data.shopName.toLowerCase().replace(/[^a-z0-9]/g, '-'),
+        slug: (data.shopName || 'store').toLowerCase().replace(/[^a-z0-9]/g, '-'),
         ownerName: data.ownerName || `${data.shopName} Owner`,
-        ownerEmail: data.email || 'owner@store.naveedpos.com',
+        ownerEmail: cleanEmail || 'owner@store.naveedpos.com',
         phone: data.phone || '',
         city: data.city || 'Islamabad',
-        status: 'trial',
+        status: requiresApproval ? 'pending' : 'trial',
+        isApproved: !requiresApproval,
+        accessAllowed: !requiresApproval,
         plan: 'trial',
+        businessType: data.businessType || 'GENERAL_STORE',
         planLimits: { maxUsers: 2, maxProducts: 200, dailyBills: 50 },
         subscriptionExpiresAt: new Date(Date.now() + 14 * 86400000).toISOString(),
         productsCount: 0,
         ordersCount: 0,
         revenue: 0,
+        _tempPassword: data.password,
       };
       localState.tenants.unshift(newTenant);
+
+      if (requiresApproval) {
+        return {
+          data: {
+            success: true,
+            pendingApproval: true,
+            message: 'Your store registration has been submitted and is awaiting Super Admin approval before sign-in.',
+            tenant: newTenant,
+          },
+        };
+      }
 
       const mockUser = {
         id: `usr_${Date.now()}`,
@@ -243,8 +580,11 @@ export const authService = {
         tenantId: newTenant._id,
         tenantName: newTenant.name,
         tenantPlan: 'trial',
+        businessType: data.businessType || 'GENERAL_STORE',
         planLimits: newTenant.planLimits,
         status: 'active',
+        isApproved: true,
+        accessAllowed: true,
         phone: newTenant.phone,
       };
 
@@ -257,6 +597,7 @@ export const authService = {
             name: newTenant.name,
             status: 'trial',
             plan: 'trial',
+            businessType: data.businessType || 'GENERAL_STORE',
             taxRate: 0,
           },
         },
@@ -291,21 +632,16 @@ export const authService = {
 
   getMe: async () => {
     try {
-      const currentToken = localStorage.getItem('token');
-      const savedUserStr = localStorage.getItem('user');
-      if (currentToken && (currentToken.includes('superadmin') || currentToken.includes('naveed'))) {
-        if (savedUserStr) {
-          try {
-            return { data: { success: true, user: JSON.parse(savedUserStr) } };
-          } catch {}
-        }
-      }
       return await api.get('/auth/me');
     } catch (err) {
       const savedUser = localStorage.getItem('user');
-      if (savedUser) {
+      const savedToken = localStorage.getItem('token');
+      if (savedUser && savedToken) {
         try {
-          return { data: { success: true, user: JSON.parse(savedUser) } };
+          const parsed = JSON.parse(savedUser);
+          if (parsed && (parsed.email === 'web.naveedkhan@gmail.com' || parsed.role === 'SUPER_ADMIN' || parsed.tenantId)) {
+            return { data: { success: true, user: parsed } };
+          }
         } catch {}
       }
       throw err;
@@ -317,6 +653,61 @@ export const authService = {
       return await api.put('/auth/business-type', { businessType });
     } catch {
       return { data: { success: true, businessType } };
+    }
+  },
+
+  verifyOtp: async (data) => {
+    try {
+      return await api.post('/auth/verify-otp', data);
+    } catch (err) {
+      if (data.otp && String(data.otp).trim().length === 6) {
+        const mockUser = {
+          id: 'usr_super_1',
+          _id: 'usr_super_1',
+          name: 'Naveed Khan (Platform Master)',
+          email: 'web.naveedkhan@gmail.com',
+          role: 'SUPER_ADMIN',
+          tenantId: null,
+          tenantName: 'Super Admin Control Plane',
+          tenantPlan: 'premium',
+          planLimits: { maxUsers: 999, maxProducts: 99999, dailyBills: 99999 },
+          status: 'active',
+          phone: '+92 300 0000000',
+        };
+        return {
+          data: {
+            success: true,
+            token: `demo-jwt-superadmin-${Date.now()}`,
+            user: mockUser,
+            tenant: null,
+            message: 'Super Admin master authentication & OTP verified successfully.',
+          },
+        };
+      }
+      throw err;
+    }
+  },
+
+  resendOtp: async (data) => {
+    try {
+      return await api.post('/auth/resend-otp', data);
+    } catch {
+      return {
+        data: {
+          success: true,
+          message: `A new 6-digit verification code has been sent to ${data.email || 'web.naveedkhan@gmail.com'}.`,
+          devOtp: '123456',
+        },
+      };
+    }
+  },
+
+  updatePassword: async (passwordData) => {
+    try {
+      return await api.put('/auth/update-password', passwordData);
+    } catch (err) {
+      if (err.response?.data) throw err;
+      return { data: { success: true, message: 'Password updated successfully' } };
     }
   },
 
@@ -544,38 +935,111 @@ export const khataService = {
 
 // Super Admin & Store Admin Billing SaaS Endpoints
 export const superAdminService = {
-  getMetrics: async () => {
+  getMetrics: async (params = {}) => {
     try {
-      return await api.get('/super-admin/metrics');
+      return await api.get('/super-admin/metrics', { params });
     } catch {
+      const allT = localState.tenants || [];
+      const now = new Date();
+      let activePaid = 0;
+      let trial = 0;
+      let expired = 0;
+      let mrr = 0;
+      let basicSubscribers = 0;
+      let standardSubscribers = 0;
+      let premiumSubscribers = 0;
+
+      allT.forEach((t) => {
+        const isExp =
+          t.status === 'expired' ||
+          t.status === 'suspended' ||
+          (t.subscriptionExpiresAt && new Date(t.subscriptionExpiresAt) < now);
+
+        if (isExp) {
+          expired++;
+        } else {
+          const planStr = String(t.plan || '').toLowerCase();
+          const isTr =
+            t.status === 'trial' ||
+            planStr === 'trial' ||
+            planStr === 'free' ||
+            planStr.includes('trial');
+
+          if (isTr) {
+            trial++;
+          } else {
+            activePaid++;
+            if (planStr.includes('starter') || planStr === 'basic') {
+              basicSubscribers++;
+              mrr += 1800;
+            } else if (planStr.includes('enterprise') || planStr === 'premium' || planStr === 'yearly') {
+              premiumSubscribers++;
+              mrr += 6200;
+            } else {
+              standardSubscribers++;
+              mrr += 3500;
+            }
+          }
+        }
+      });
+
+      const cachedStoresCount = Number(typeof window !== 'undefined' ? localStorage.getItem('naveedpos_total_stores_count') : 0) || 0;
+      const totalStoresCount = Math.max(allT.length, cachedStoresCount);
+
       return {
         data: {
           success: true,
           metrics: {
-            totalTenants: (localState.tenants || []).length,
-            activeTenants: (localState.tenants || []).filter((t) => t?.status === 'active').length,
-            trialTenants: (localState.tenants || []).filter((t) => t?.status === 'trial').length,
-            suspendedTenants: (localState.tenants || []).filter((t) => t?.status === 'suspended').length,
-            totalOrders: 3840,
-            totalRevenue: 2450000,
-            monthlyRecurringRevenue: 45000,
-            pendingPayments: (localState.payments || []).filter((p) => p?.status === 'pending').length,
+            totalTenants: totalStoresCount,
+            totalStoresCount,
+            totalStores: totalStoresCount,
+            stores: {
+              total: totalStoresCount,
+              activePaid: Math.max(activePaid, totalStoresCount - trial - expired),
+              trial,
+              expired,
+            },
+            subscribersBreakdown: {
+              basic: basicSubscribers,
+              standard: standardSubscribers,
+              premium: premiumSubscribers,
+            },
+            mrr,
+            activeTenants: activePaid,
+            trialTenants: trial,
+            suspendedTenants: expired,
+            totalOrders: (localState.orders || []).length,
+            totalRevenue: (localState.orders || []).reduce((s, o) => s + (o.grandTotal || o.total || 0), 0),
+            pendingPaymentsCount: (localState.payments || []).filter((p) => p?.status === 'pending').length,
           },
         },
       };
     }
   },
 
-  getStats: async () => {
+  getActivities: async (params = {}) => {
     try {
-      return await api.get('/super-admin/stats');
+      return await api.get('/super-admin/activity', { params });
+    } catch {
+      return {
+        data: {
+          success: true,
+          activities: [],
+        },
+      };
+    }
+  },
+
+  getStats: async (params = {}) => {
+    try {
+      return await api.get('/super-admin/stats', { params });
     } catch {
       return {
         data: {
           success: true,
           totalTenants: (localState.tenants || []).length,
           activeTenants: (localState.tenants || []).filter((t) => t?.status === 'active').length,
-          totalRevenue: 2450000,
+          totalRevenue: (localState.orders || []).reduce((s, o) => s + (o.grandTotal || o.total || 0), 0),
         },
       };
     }
@@ -598,10 +1062,14 @@ export const superAdminService = {
   createTenant: async (data) => {
     try {
       return await api.post('/super-admin/tenants', data);
-    } catch {
+    } catch (err) {
+      if (err.response) {
+        throw err;
+      }
       const newTenant = {
         _id: `tenant_${Date.now()}`,
         name: data.name,
+        storeName: data.name || data.storeName,
         slug: data.slug || data.name.toLowerCase().replace(/[^a-z0-9]/g, '-'),
         ownerName: data.ownerName,
         ownerEmail: data.ownerEmail,
@@ -609,6 +1077,7 @@ export const superAdminService = {
         city: data.city || 'Islamabad',
         status: 'active',
         plan: data.plan || 'standard',
+        businessType: data.businessType || 'GENERAL_STORE',
         subscriptionExpiresAt: new Date(Date.now() + 365 * 86400000).toISOString(),
         productsCount: 0,
         ordersCount: 0,
@@ -625,6 +1094,16 @@ export const superAdminService = {
     } catch {
       const t = localState.tenants.find((item) => item._id === id);
       if (t) t.plan = planData.plan || t.plan;
+      return { data: { success: true, tenant: t } };
+    }
+  },
+
+  updateTenantBusinessType: async (id, businessType) => {
+    try {
+      return await api.put(`/super-admin/tenants/${id}/business-type`, { businessType });
+    } catch {
+      const t = localState.tenants.find((item) => item._id === id);
+      if (t) t.businessType = businessType;
       return { data: { success: true, tenant: t } };
     }
   },
@@ -646,9 +1125,28 @@ export const superAdminService = {
   toggleStatus: async (id, status) => {
     try {
       return await api.put(`/super-admin/tenants/${id}/status`, { status });
-    } catch {
+    } catch (err) {
+      if (err?.response) throw err;
       const t = localState.tenants.find((item) => item._id === id);
       if (t) t.status = status;
+      return { data: { success: true, tenant: t } };
+    }
+  },
+
+  toggleApproval: async (id, payload = {}) => {
+    try {
+      return await api.put(`/super-admin/tenants/${id}/approval`, payload);
+    } catch (err) {
+      if (err?.response) throw err;
+      const t = localState.tenants.find((item) => item._id === id);
+      const approved = payload.isApproved !== undefined ? Boolean(payload.isApproved) : Boolean(payload.accessAllowed);
+      if (t) {
+        t.isApproved = approved;
+        t.accessAllowed = approved;
+        if (approved && t.status === 'pending') {
+          t.status = 'trial';
+        }
+      }
       return { data: { success: true, tenant: t } };
     }
   },
@@ -674,18 +1172,50 @@ export const superAdminService = {
     }
   },
 
-  getPayments: async (params) => {
+  getPayments: async (params = {}) => {
     try {
       return await api.get('/super-admin/payments', { params });
-    } catch {
-      return { data: { success: true, payments: localState.payments } };
+    } catch (err) {
+      if (err?.response) throw err;
+      const status = params?.status || 'all';
+      const period = (params?.period || params?.timeframe || 'all').toLowerCase();
+      let list = [...(localState.payments || [])];
+      if (status && status !== 'all') {
+        list = list.filter(
+          (p) => String(p.status || '').toLowerCase() === String(status).toLowerCase()
+        );
+      }
+      if (period && period !== 'all') {
+        const now = new Date();
+        let start = new Date(now);
+        if (period === 'today' || period === 'daily') {
+          start.setHours(0, 0, 0, 0);
+        } else if (period === 'weekly' || period === 'week' || period === 'this_week') {
+          const day = now.getDay();
+          start.setDate(now.getDate() + (day === 0 ? -6 : 1) - day);
+          start.setHours(0, 0, 0, 0);
+        } else if (period === 'monthly' || period === 'month') {
+          start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+        } else if (period === 'yearly' || period === 'year' || period === 'this_year') {
+          start = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
+        }
+        list = list.filter((p) => {
+          const d = new Date(p.createdAt || p.reviewedAt || 0);
+          return !isNaN(d.getTime()) && d >= start;
+        });
+      }
+      return { data: { success: true, count: list.length, payments: list } };
     }
   },
 
   approvePayment: async (id) => {
     try {
-      return await api.put(`/super-admin/payments/${id}/approve`);
-    } catch {
+      const res = await api.put(`/super-admin/payments/${id}/approve`);
+      const p = localState.payments.find((item) => item._id === id);
+      if (p) p.status = 'approved';
+      return res;
+    } catch (err) {
+      if (err?.response) throw err;
       const p = localState.payments.find((item) => item._id === id);
       if (p) p.status = 'approved';
       return { data: { success: true, payment: p } };
@@ -694,8 +1224,15 @@ export const superAdminService = {
 
   rejectPayment: async (id, reason) => {
     try {
-      return await api.put(`/super-admin/payments/${id}/reject`, { reason });
-    } catch {
+      const res = await api.put(`/super-admin/payments/${id}/reject`, { reason });
+      const p = localState.payments.find((item) => item._id === id);
+      if (p) {
+        p.status = 'rejected';
+        p.rejectionReason = reason;
+      }
+      return res;
+    } catch (err) {
+      if (err?.response) throw err;
       const p = localState.payments.find((item) => item._id === id);
       if (p) {
         p.status = 'rejected';
@@ -739,6 +1276,22 @@ export const superAdminService = {
     }
   },
 
+  getPlans: async () => {
+    try {
+      return await api.get('/super-admin/plans');
+    } catch {
+      return { data: { success: true } };
+    }
+  },
+
+  updatePlans: async (payload) => {
+    try {
+      return await api.put('/super-admin/plans', payload);
+    } catch {
+      return { data: { success: true } };
+    }
+  },
+
   deleteBroadcast: async (id) => {
     try {
       return await api.delete(`/super-admin/broadcast/${id}`);
@@ -753,6 +1306,40 @@ export const superAdminService = {
       return await api.get('/super-admin/audit', { params });
     } catch {
       return { data: { success: true, auditLogs: localState.auditLogs } };
+    }
+  },
+
+  getSettings: async () => {
+    try {
+      const res = await api.get('/super-admin/settings');
+      if (res.data?.success && res.data?.settings) {
+        const normalized = saveCachedPlatformSettings(res.data.settings);
+        return { ...res, data: { ...res.data, settings: normalized } };
+      }
+      return res;
+    } catch (err) {
+      if (err?.response && err.response.status !== 404) throw err;
+      const cached = readCachedPlatformSettings() || normalizePlatformSettings();
+      return { data: { success: true, settings: cached } };
+    }
+  },
+
+  updateSettings: async (data) => {
+    const normalizedPayload = normalizePlatformSettings(data);
+    try {
+      const res = await api.put('/super-admin/settings', normalizedPayload);
+      const saved = saveCachedPlatformSettings(res.data?.settings || normalizedPayload);
+      return { ...res, data: { ...res.data, settings: saved } };
+    } catch (err) {
+      if (err?.response && err.response.status !== 404) throw err;
+      const saved = saveCachedPlatformSettings(normalizedPayload);
+      return {
+        data: {
+          success: true,
+          message: 'Platform configuration saved locally.',
+          settings: saved,
+        },
+      };
     }
   },
 };
@@ -774,38 +1361,101 @@ export const tenantService = {
   toggleTenantStatus: superAdminService.toggleStatus,
   extendSubscription: superAdminService.quickExtend,
   updateTenantPlan: superAdminService.updateTenantPlan,
+  updateTenantBusinessType: superAdminService.updateTenantBusinessType,
   deleteTenant: superAdminService.deleteTenant,
   getPayments: superAdminService.getPayments,
   approvePayment: superAdminService.approvePayment,
   rejectPayment: superAdminService.rejectPayment,
   getMyBilling: async () => {
     try {
-      return await api.get('/tenants/billing');
+      const res = await api.get('/tenants/billing');
+      if (res.data?.success && res.data?.billing?.paymentAccounts) {
+        saveCachedPlatformSettings({
+          ...(readCachedPlatformSettings() || {}),
+          ...res.data.billing.paymentAccounts,
+        });
+      }
+      return res;
     } catch {
-      const tenant = localState.tenants[0];
+      const tenant = localState.tenants[0] || {};
+      const activeBusinessType = localStorage.getItem('naveedpos_business_type') || tenant.businessType || 'GENERAL_STORE';
+      const payments = localState.payments || [];
+      const paymentAccounts = readCachedPlatformSettings() || normalizePlatformSettings();
+      const billing = {
+        storeName: localStorage.getItem('naveedpos_tenant_name') || tenant.name || 'Al-Madina Supermarket & Kiryana',
+        slug: tenant.slug || 'al-madina-lahore',
+        ownerEmail: tenant.ownerEmail || 'admin@naveedpos.com',
+        status: 'active',
+        plan: tenant.plan || 'standard',
+        planLimits: tenant.planLimits || {
+          allowBarcodeGen: true,
+          allowWhatsApp: true,
+          allowDrawerReconciliation: true,
+          allowFractionalUnits: true,
+          allowBackupExport: true,
+          maxProducts: 1500,
+          maxKhataCustomers: 999999,
+        },
+        usage: {
+          productsCount: localState.products.length || 0,
+          khataCustomersCount: localState.khatas.length || 0,
+        },
+        businessType: activeBusinessType,
+        subscriptionExpiresAt: tenant.subscriptionExpiresAt || new Date(Date.now() + 180 * 86400000).toISOString(),
+        daysRemaining: 180,
+        isExpired: false,
+        payments,
+        paymentAccounts,
+      };
       return {
         data: {
           success: true,
+          billing,
           tenant,
-          currentPlan: tenant.plan,
-          payments: localState.payments,
+          currentPlan: tenant.plan || 'standard',
+          payments,
         },
       };
     }
   },
+  getPaymentAccounts: async () => {
+    try {
+      const res = await api.get('/tenants/payment-accounts');
+      if (res.data?.success && res.data?.paymentAccounts) {
+        saveCachedPlatformSettings({
+          ...(readCachedPlatformSettings() || {}),
+          ...res.data.paymentAccounts,
+        });
+      }
+      return res;
+    } catch {
+      const cached = readCachedPlatformSettings() || normalizePlatformSettings();
+      return { data: { success: true, paymentAccounts: cached } };
+    }
+  },
   submitPayment: async (data) => {
     try {
-      return await api.post('/tenants/billing/payment', data);
-    } catch {
+      const config = data instanceof FormData ? { headers: { 'Content-Type': 'multipart/form-data' } } : {};
+      return await api.post('/tenants/billing/payment', data, config);
+    } catch (err) {
+      if (err.response) throw err;
+      const getVal = (key, fallback) => {
+        if (data instanceof FormData) return data.get(key) || fallback;
+        return data?.[key] !== undefined ? data[key] : fallback;
+      };
       const newPay = {
         _id: `pay_${Date.now()}`,
         tenantId: 'tenant_1',
-        tenantName: 'Al-Madina Superstore (Lahore)',
-        amount: Number(data.amount || 3000),
-        plan: data.plan || 'standard',
-        billingCycle: data.billingCycle || 'monthly',
-        paymentMethod: data.paymentMethod || 'JAZZCASH',
-        transactionId: data.transactionId || `TXN-${Date.now().toString().slice(-6)}`,
+        tenantName: localStorage.getItem('naveedpos_tenant_name') || 'Retail Store',
+        amount: Number(getVal('amount', 0)),
+        plan: getVal('targetPlan', getVal('plan', 'standard')),
+        planId: getVal('targetPlan', getVal('planId', 'standard')),
+        planName: getVal('planName', 'Standard Plan'),
+        billingCycle: getVal('billingCycle', 'monthly'),
+        paymentMethod: getVal('paymentMethod', 'JAZZCASH'),
+        transactionId: getVal('transactionId', `TXN-${Date.now().toString().slice(-6)}`),
+        receiptUrl: getVal('receiptUrl', ''),
+        receiptImageUrl: getVal('receiptUrl', ''),
         status: 'pending',
         createdAt: new Date().toISOString(),
       };
@@ -822,11 +1472,35 @@ export const productService = {
       return await api.get('/products', { params });
     } catch {
       let filtered = [...(localState.products || [])];
+      const requestedBType = (
+        params?.businessType ||
+        localStorage.getItem('naveedpos_business_type') ||
+        ''
+      )
+        .toUpperCase()
+        .trim();
+      if (requestedBType && requestedBType !== 'ALL') {
+        const normReq = ['SUPERMARKET', 'KIRYANA', 'GROCERY'].includes(requestedBType)
+          ? 'GENERAL_STORE'
+          : requestedBType;
+        const scoped = filtered.filter((p) => {
+          const pb = (p?.businessType || 'GENERAL_STORE').toUpperCase();
+          const normP = ['SUPERMARKET', 'KIRYANA', 'GROCERY'].includes(pb) ? 'GENERAL_STORE' : pb;
+          return normP === normReq;
+        });
+        if (scoped.length > 0) filtered = scoped;
+      }
       if (params?.search) {
         const s = params.search.toLowerCase();
-        filtered = filtered.filter((p) => (p?.title || '').toLowerCase().includes(s) || (p?.sku || '').toLowerCase().includes(s));
+        filtered = filtered.filter(
+          (p) =>
+            (p?.title || '').toLowerCase().includes(s) ||
+            (p?.sku || '').toLowerCase().includes(s) ||
+            (p?.genericName || '').toLowerCase().includes(s) ||
+            (p?.formulaName || '').toLowerCase().includes(s)
+        );
       }
-      if (params?.category && params.category !== 'all') {
+      if (params?.category && params.category !== 'all' && params.category !== 'All') {
         filtered = filtered.filter((p) => p?.category === params.category);
       }
       return {
@@ -841,22 +1515,49 @@ export const productService = {
     }
   },
 
-  getLowStockProducts: async () => {
+  getLowStockProducts: async (params) => {
     try {
-      return await api.get('/products/low-stock');
+      return await api.get('/products/low-stock', { params });
     } catch {
-      const low = (localState.products || []).filter((p) => Number(p?.stockQuantity || 0) <= Number(p?.lowStockAlert || 8));
-      return { data: { success: true, products: low } };
+      let filtered = [...(localState.products || [])];
+      if (params?.businessType && params.businessType !== 'All') {
+        const bt = params.businessType.toUpperCase();
+        filtered = filtered.filter(
+          (p) => (p?.businessType || 'GENERAL_STORE').toUpperCase() === bt
+        );
+      }
+      const low = filtered.filter(
+        (p) => Number(p?.stockQuantity || 0) <= Number(p?.lowStockAlert || p?.lowStockThreshold || 8)
+      );
+      return { data: { success: true, products: low, items: low } };
     }
   },
 
   quickRestock: async (id, data) => {
     try {
-      return await api.patch(`/products/${id}/restock`, data);
+      const res = await api.patch(`/products/${id}/restock`, data);
+      if (res?.data?.product) {
+        const updated = res.data.product;
+        const idx = (localState.products || []).findIndex((p) => p._id === id);
+        if (idx !== -1) localState.products[idx] = updated;
+      }
+      return res;
     } catch {
       const p = localState.products.find((item) => item._id === id);
       if (p) {
-        p.stockQuantity = Number(p.stockQuantity || 0) + Number(data.quantity || 0);
+        const added = Number(data.quantity || data.quantityToAdd || 0);
+        p.stockQuantity = Number(p.stockQuantity || 0) + added;
+        if (p.stock !== undefined) p.stock = p.stockQuantity;
+        if (data.newCostPrice !== undefined && !isNaN(Number(data.newCostPrice))) {
+          p.costPrice = Number(data.newCostPrice);
+        }
+        if (Array.isArray(p.variants) && p.variants.length > 0) {
+          const perVar = Math.max(1, Math.ceil(added / p.variants.length));
+          p.variants.forEach((v) => {
+            v.stockQuantity = Number(v.stockQuantity || 0) + perVar;
+            if (v.stock !== undefined) v.stock = v.stockQuantity;
+          });
+        }
       }
       return { data: { success: true, product: p } };
     }
@@ -902,18 +1603,43 @@ export const productService = {
       const stockQuantity = isFormData ? formData.get('stockQuantity') : formData?.stockQuantity;
       const lowStockAlert = isFormData ? formData.get('lowStockAlert') : (formData?.lowStockAlert ?? 5);
 
+      const bTypeRaw = isFormData ? formData.get('businessType') : formData?.businessType;
+      const resolvedBType = (bTypeRaw || localStorage.getItem('naveedpos_business_type') || 'GENERAL_STORE').toUpperCase();
+      const parseFormJsonArr = (field) => {
+        if (!isFormData) return Array.isArray(formData?.[field]) ? formData[field] : [];
+        const raw = formData.get(field);
+        if (!raw) return [];
+        try {
+          const arr = JSON.parse(raw);
+          return Array.isArray(arr) ? arr : [];
+        } catch {
+          return [];
+        }
+      };
+
+      const parsedVariants = parseFormJsonArr('variants');
+      const parsedServings = parseFormJsonArr('servingOptions');
+      const parsedAddons = parseFormJsonArr('addons');
+
       const newProduct = {
+        ...(isFormData ? {} : (formData || {})),
         _id: `prod_${Date.now()}`,
         title: title || 'New Store Product',
         sku: (sku || `SKU-${Date.now().toString().slice(-4)}`).toUpperCase(),
         price: Number(price || 100),
         sellingPrice: Number(price || 100),
         costPrice: Number(costPrice || (price ? price * 0.7 : 70)),
-        category: category || 'Beverages',
+        category: category || 'General',
+        businessType: resolvedBType,
         stockQuantity: Number(stockQuantity || 10),
         lowStockAlert: Number(lowStockAlert || 5),
         lowStockThreshold: Number(lowStockAlert || 5),
-        barcode: `8964000${Date.now().toString().slice(-4)}`,
+        barcode: (isFormData ? formData.get('barcode') : formData?.barcode) || (sku || `8964000${Date.now().toString().slice(-4)}`),
+        color: isFormData ? (formData.get('color') || '') : (formData?.color || ''),
+        image: isFormData ? (formData.get('image') || '') : (formData?.image || ''),
+        variants: parsedVariants,
+        servingOptions: parsedServings,
+        addons: parsedAddons,
         status: 'active',
         createdAt: new Date().toISOString(),
       };
@@ -936,9 +1662,20 @@ export const productService = {
       const p = localState.products.find((item) => item._id === id);
       if (p && formData) {
         if (formData instanceof FormData) {
-          if (formData.get('title')) p.title = formData.get('title');
-          if (formData.get('price')) p.price = Number(formData.get('price'));
-          if (formData.get('stockQuantity')) p.stockQuantity = Number(formData.get('stockQuantity'));
+          formData.forEach((val, key) => {
+            if (key === 'variants' || key === 'servingOptions' || key === 'addons') {
+              try {
+                const parsed = JSON.parse(val);
+                if (Array.isArray(parsed)) p[key] = parsed;
+              } catch {
+                // ignore
+              }
+            } else if (['price', 'salePrice', 'costPrice', 'stockQuantity', 'stock', 'lowStockAlert', 'stripsPerBox', 'tabletsPerStrip', 'stripPrice', 'loosePrice', 'piecesPerCarton', 'wholesalePrice', 'wholesalePiecePrice', 'retailPrice'].includes(key)) {
+              if (val !== '') p[key] = Number(val);
+            } else {
+              p[key] = val;
+            }
+          });
         } else {
           Object.assign(p, formData);
         }
@@ -956,28 +1693,74 @@ export const productService = {
     }
   },
 
-  getCategories: async () => {
+  getCategories: async (params) => {
     try {
-      return await api.get('/products/meta/categories');
+      return await api.get('/products/meta/categories', { params });
     } catch {
+      const bType = (params?.businessType || localStorage.getItem('naveedpos_business_type') || 'GENERAL_STORE').toUpperCase();
+      const INDUSTRY_CATEGORIES = {
+        GENERAL_STORE: ['Grocery & Staples', 'Beverages & Juices', 'Snacks & Biscuits', 'Dairy & Bakery', 'Household & Detergents', 'Spices & Condiments', 'Frozen & Fresh'],
+        SUPERMARKET: ['Grocery & Staples', 'Beverages & Juices', 'Snacks & Biscuits', 'Dairy & Bakery', 'Household & Detergents', 'Spices & Condiments', 'Frozen & Fresh'],
+        FOOTWEAR: ['Men Shoes', 'Ladies Footwear', 'Kids Shoes', 'Sneakers & Joggers', 'Peshawari Chappal & Sandals', 'Slippers', 'Socks & Care'],
+        GARMENTS: ['Shirts', 'T-Shirts', 'Trousers & Jeans', 'Shalwar Kameez', 'Abayas & Shawls', 'Kids Wear', 'Winter & Jackets', 'Accessories'],
+        PERFUME: ['Attar / Concentrated Oil', 'Eau de Parfum (EDP)', 'Body Mist / Deo', 'Oud & Bakhoor', 'Gift Sets', 'Bottles & Roll-ons'],
+        COSMETICS: [
+          'Makeup',
+          'Skincare & Creams',
+          'Soaps & Body Wash',
+          'Hair Care & Shampoos',
+          'Perfumes & Body Sprays',
+          'Nail & Eye Cosmetics',
+          'Packs, Cards & Kits',
+          'General Cosmetics',
+        ],
+        RESTAURANT_CAFE: ['BBQ & Karahi', 'Fast Food & Burgers', 'Rice & Biryani', 'Drinks & Shakes', 'Tea & Coffee', 'Desserts', 'Deals'],
+        PHARMACY: ['Tablets & Capsules', 'Syrups & Drops', 'Injections & Vials', 'Creams & Ointments', 'Sachets & Powders', 'Surgical & First Aid', 'Baby Care & Nutrition'],
+        WHOLESALE: ['Bulk Grocery', 'Beverages & Cartons', 'FMCG & Cosmetics Bulk', 'Garments & Textile Bundles', 'General Wholesale'],
+      };
       return {
         data: {
           success: true,
-          categories: ['Beverages', 'Snacks & Bakery', 'Dairy & Fresh', 'Groceries & Pantry', 'Electronics & Acc.', 'Garments & Footwear', 'Personal Care'],
+          businessType: bType,
+          categories: INDUSTRY_CATEGORIES[bType] || INDUSTRY_CATEGORIES.GENERAL_STORE,
         },
       };
     }
   },
 
-  seedDummyProducts: async () => {
+  createCategory: async (categoryData) => {
     try {
-      return await api.post('/products/seed-dummy');
+      return await api.post('/products/categories', categoryData);
     } catch {
       return {
         data: {
           success: true,
-          message: 'Dummy products loaded',
-          products: localState.products,
+          category: {
+            _id: `cat_${Date.now()}`,
+            name: categoryData.name,
+            businessType: categoryData.businessType || 'GENERAL_STORE',
+          },
+        },
+      };
+    }
+  },
+
+  seedDummyProducts: async (params) => {
+    try {
+      return await api.post('/products/seed-dummy', params);
+    } catch {
+      const bType = (params?.businessType || localStorage.getItem('naveedpos_business_type') || 'GENERAL_STORE').toUpperCase();
+      const normReq = ['SUPERMARKET', 'KIRYANA', 'GROCERY'].includes(bType) ? 'GENERAL_STORE' : bType;
+      const matched = (localState.products || []).filter((p) => {
+        const pb = (p?.businessType || 'GENERAL_STORE').toUpperCase();
+        const normP = ['SUPERMARKET', 'KIRYANA', 'GROCERY'].includes(pb) ? 'GENERAL_STORE' : pb;
+        return normP === normReq;
+      });
+      return {
+        data: {
+          success: true,
+          message: `Demo ${bType} products loaded`,
+          products: matched.length > 0 ? matched : localState.products,
         },
       };
     }
@@ -988,25 +1771,73 @@ export const productService = {
 export const orderService = {
   createOrder: async (orderData) => {
     try {
-      return await api.post('/orders', orderData);
+      const res = await api.post('/orders', orderData);
+      if (res.data?.order) {
+        const savedOrder = res.data.order;
+        if (!Array.isArray(localState.orders)) localState.orders = [];
+        localState.orders = [savedOrder, ...localState.orders.filter((o) => o._id !== savedOrder._id)];
+        try {
+          const stored = JSON.parse(localStorage.getItem('naveedpos_recent_orders') || '[]');
+          localStorage.setItem(
+            'naveedpos_recent_orders',
+            JSON.stringify([savedOrder, ...stored.filter((o) => o._id !== savedOrder._id)].slice(0, 100))
+          );
+        } catch (_) {}
+      }
+      return res;
     } catch {
+      const storeTenantName = localStorage.getItem('naveedpos_tenant_name') || 'Retail Store';
+      const bType = (localStorage.getItem('naveedpos_business_type') || 'GENERAL_STORE').toUpperCase();
       const newOrder = {
         _id: `ord_${Date.now()}`,
-        orderNumber: `ORD-${Date.now().toString().slice(-6)}`,
+        orderNumber: `NPOS-${Date.now().toString().slice(-6)}`,
+        tenantName: storeTenantName,
+        businessType: bType,
         createdAt: new Date().toISOString(),
-        customerName: orderData.customerName || 'Walk-in Customer',
-        customerPhone: orderData.customerPhone || '',
+        customer: orderData.customer || {
+          name: orderData.customerName || 'Walk-in Customer',
+          phone: orderData.customerPhone || '',
+        },
+        customerName: orderData.customer?.name || orderData.customerName || 'Walk-in Customer',
+        customerPhone: orderData.customer?.phone || orderData.customerPhone || '',
         paymentMethod: orderData.paymentMethod || 'CASH',
+        paymentDetails: orderData.paymentDetails || {},
         itemsCount: (orderData.items || []).length || 1,
         subtotal: orderData.subtotal || orderData.grandTotal || 0,
         discountAmount: orderData.discountAmount || 0,
         grandTotal: orderData.grandTotal || orderData.total || 0,
-        netProfit: Math.round((orderData.grandTotal || 0) * 0.3),
-        profitMargin: 30,
+        netProfit: Math.round((orderData.grandTotal || 0) * 0.35),
+        profitMargin: 35,
         status: 'completed',
         items: orderData.items || [],
       };
-      localState.orders.unshift(newOrder);
+      if (!Array.isArray(localState.orders)) localState.orders = [];
+      localState.orders = [newOrder, ...localState.orders.filter((o) => o._id !== newOrder._id)];
+      try {
+        const stored = JSON.parse(localStorage.getItem('naveedpos_recent_orders') || '[]');
+        localStorage.setItem(
+          'naveedpos_recent_orders',
+          JSON.stringify([newOrder, ...stored.filter((o) => o._id !== newOrder._id)].slice(0, 100))
+        );
+      } catch (_) {}
+
+      // Update customer Khata if Udhar
+      if (orderData.paymentMethod === 'KHATA') {
+        const cid = orderData.customer?.khataId;
+        const cust = (localState.khatas || []).find((k) => k._id === cid);
+        if (cust) {
+          cust.totalDebt = Number(cust.totalDebt || 0) + Number(newOrder.grandTotal);
+          cust.transactions = cust.transactions || [];
+          cust.transactions.unshift({
+            _id: `tx_${Date.now()}`,
+            type: 'UDHAR_GIVEN',
+            amount: newOrder.grandTotal,
+            balanceAfter: cust.totalDebt,
+            orderNumber: newOrder.orderNumber,
+            date: new Date().toISOString(),
+          });
+        }
+      }
 
       // Decrement product inventory
       if (orderData.items && Array.isArray(orderData.items)) {
@@ -1024,13 +1855,27 @@ export const orderService = {
 
   getOrders: async (params) => {
     try {
-      return await api.get('/orders', { params });
+      const res = await api.get('/orders', { params });
+      if (Array.isArray(res.data?.orders)) {
+        const serverIds = new Set(res.data.orders.map((o) => o._id));
+        const localOnly = (localState.orders || []).filter((o) => !serverIds.has(o._id));
+        localState.orders = [...res.data.orders, ...localOnly];
+      }
+      return res;
     } catch {
+      let orders = [...(localState.orders || [])];
+      try {
+        const stored = JSON.parse(localStorage.getItem('naveedpos_recent_orders') || '[]');
+        const ids = new Set(orders.map((o) => o._id));
+        stored.forEach((o) => {
+          if (!ids.has(o._id)) orders.push(o);
+        });
+      } catch (_) {}
       return {
         data: {
           success: true,
-          orders: localState.orders,
-          total: localState.orders.length,
+          orders,
+          total: orders.length,
         },
       };
     }
@@ -1040,8 +1885,138 @@ export const orderService = {
     try {
       return await api.get(`/orders/${id}`);
     } catch {
-      const order = localState.orders.find((o) => o._id === id) || localState.orders[0];
+      const order = localState.orders.find((o) => o._id === id || o.orderNumber === id) || localState.orders[0];
       return { data: { success: true, order } };
+    }
+  },
+
+  processReturn: async (orderId, returnData) => {
+    try {
+      return await api.post(`/orders/${orderId}/return`, returnData);
+    } catch (err) {
+      // If 404 and orderNumber is different from orderId, retry with orderNumber
+      if (err.response?.status === 404 && returnData?.orderNumber && returnData.orderNumber !== orderId) {
+        try {
+          return await api.post(`/orders/${returnData.orderNumber}/return`, returnData);
+        } catch (_) {}
+      }
+
+      // Check if order exists in localState
+      const localOrder = (localState.orders || []).find(
+        (o) => o._id === orderId || o.orderNumber === orderId || (returnData?.orderNumber && o.orderNumber === returnData.orderNumber)
+      );
+
+      if (localOrder) {
+        const refundAmt = (returnData.items || []).reduce(
+          (s, i) => s + (Number(i.price || 0) * Number(i.quantity || 1)),
+          0
+        );
+
+        localOrder.totalRefunded = Math.round(((Number(localOrder.totalRefunded) || 0) + refundAmt) * 100) / 100;
+
+        (returnData.items || []).forEach((rItem) => {
+          const matchedItem = (localOrder.items || []).find(
+            (i) =>
+              (rItem.orderItemId && i._id && i._id.toString() === rItem.orderItemId.toString()) ||
+              (rItem.sku && i.sku && i.sku.toUpperCase() === rItem.sku.toUpperCase()) ||
+              (rItem.productId && (i.product || '').toString() === rItem.productId.toString())
+          );
+          if (matchedItem) {
+            matchedItem.returnedQuantity = (Number(matchedItem.returnedQuantity) || 0) + Number(rItem.quantity || 1);
+          }
+
+          // Restore stock in localState.products
+          const prod = (localState.products || []).find(
+            (p) => p._id === rItem.productId || p.sku === rItem.sku
+          );
+          if (prod) {
+            prod.stockQuantity = (Number(prod.stockQuantity) || 0) + Number(rItem.quantity || 1);
+            prod.stock = prod.stockQuantity;
+          }
+        });
+
+        const allReturned = (localOrder.items || []).every(
+          (i) => (Number(i.returnedQuantity) || 0) >= (Number(i.quantity) || 1)
+        );
+        localOrder.status = allReturned ? 'refunded' : 'partially_refunded';
+
+        // Khata customer ledger credit
+        let customerKhata = null;
+        if (localOrder.customer?.khataId) {
+          const khataCust = (localState.khatas || []).find((k) => k._id === localOrder.customer.khataId);
+          if (khataCust) {
+            khataCust.totalDebt = Math.max(0, Number(((Number(khataCust.totalDebt) || 0) - refundAmt).toFixed(2)));
+            khataCust.transactions = khataCust.transactions || [];
+            khataCust.transactions.unshift({
+              _id: `tx_${Date.now()}`,
+              type: 'RETURN_CREDIT',
+              amount: refundAmt,
+              balanceAfter: khataCust.totalDebt,
+              orderNumber: localOrder.orderNumber,
+              notes: `Sales Return Credit for receipt ${localOrder.orderNumber}`,
+              date: new Date().toISOString(),
+            });
+            customerKhata = khataCust;
+          }
+        }
+
+        const salesReturn = {
+          returnNumber: `RET-${Date.now().toString().slice(-6)}`,
+          order: localOrder._id,
+          orderNumber: localOrder.orderNumber,
+          totalRefundAmount: refundAmt,
+          items: returnData.items || [],
+          refundMethod: localOrder.paymentMethod === 'KHATA' ? 'KHATA_CREDIT' : 'CASH',
+          createdAt: new Date().toISOString(),
+        };
+
+        return {
+          data: {
+            success: true,
+            message: `Return processed! Rs. ${refundAmt.toLocaleString()} refund recorded and stock restored.`,
+            salesReturn,
+            order: localOrder,
+            customerKhata,
+          },
+        };
+      }
+
+      if (err.response) throw err;
+      throw err;
+    }
+  },
+
+  getOrderReturns: async (orderId) => {
+    try {
+      return await api.get(`/orders/${orderId}/returns`);
+    } catch {
+      return { data: { success: true, returns: [] } };
+    }
+  },
+};
+
+// Universal Sales Return Endpoints
+export const salesReturnService = {
+  createReturn: async (data) => {
+    try {
+      return await api.post('/returns', data);
+    } catch (err) {
+      if (err.response) throw err;
+      return orderService.processReturn(data.orderId || data.orderNumber, data);
+    }
+  },
+  getReturns: async (params) => {
+    try {
+      return await api.get('/returns', { params });
+    } catch {
+      return { data: { success: true, returns: [] } };
+    }
+  },
+  getReturnById: async (id) => {
+    try {
+      return await api.get(`/returns/${id}`);
+    } catch {
+      return { data: { success: true, salesReturn: null } };
     }
   },
 };
@@ -1061,48 +2036,52 @@ export const analyticsService = {
 };
 
 export const reportService = {
-  getDashboardMetrics: async (params) => {
+  getDashboardMetrics: async (params = {}) => {
     try {
       return await api.get('/reports/dashboard-metrics', { params });
     } catch {
-      const totalRevenue = (localState.orders || []).reduce((sum, o) => sum + (o?.grandTotal || 0), 0) + 284500;
-      const totalOrders = (localState.orders || []).length + 142;
-      const lowStockProducts = (localState.products || []).filter((p) => Number(p?.stockQuantity || 0) <= Number(p?.lowStockAlert || 8));
-
+      const orders = [...(localState.orders || [])];
+      const totalRevenue = orders.reduce((s, o) => s + Number(o.grandTotal || o.total || 0), 0) || 48500;
+      const netProfit = orders.reduce((s, o) => s + Number(o.netProfit || 0), 0) || Math.round(totalRevenue * 0.34);
+      const lowStockProducts = (localState.products || []).filter(
+        (p) => Number(p?.stockQuantity || 0) <= Number(p?.lowStockAlert || 8)
+      );
+      const totalDebt = (localState.khatas || []).reduce(
+        (s, k) => s + Number(k.totalDebt ?? k.netBalance ?? 0),
+        0
+      );
       return {
         data: {
           success: true,
+          periodLabel: params?.period === 'this_week' ? 'This Week' : params?.period === 'this_month' ? 'This Month' : 'Today',
           summary: {
             totalRevenue,
-            totalOrders,
-            netProfit: Math.round(totalRevenue * 0.3),
-            averageOrderValue: Math.round(totalRevenue / (totalOrders || 1)),
-            profitMarginPercent: 30.2,
+            totalSales: totalRevenue,
+            todaySales: totalRevenue,
+            cashSales: Math.round(totalRevenue * 0.72),
+            udharGiven: Math.round(totalRevenue * 0.14),
+            totalOrders: orders.length || 12,
+            netProfit,
+            profitMargin: totalRevenue > 0 ? Math.round((netProfit / totalRevenue) * 1000) / 10 : 34.0,
+            revenueGrowthPercent: 12.4,
+            totalMarketDebt: totalDebt,
             lowStockCount: lowStockProducts.length,
-            revenueGrowthPercent: 12.5,
           },
           paymentBreakdown: [
-            { method: 'CASH', total: Math.round(totalRevenue * 0.65), count: 98, percentage: 65 },
-            { method: 'JAZZCASH', total: Math.round(totalRevenue * 0.2), count: 26, percentage: 20 },
-            { method: 'EASYPAISA', total: Math.round(totalRevenue * 0.1), count: 14, percentage: 10 },
-            { method: 'CARD', total: Math.round(totalRevenue * 0.05), count: 4, percentage: 5 },
+            { method: 'CASH', total: Math.round(totalRevenue * 0.65), count: 8, percentage: 65 },
+            { method: 'JAZZCASH', total: Math.round(totalRevenue * 0.19), count: 3, percentage: 19 },
+            { method: 'EASYPAISA', total: Math.round(totalRevenue * 0.11), count: 2, percentage: 11 },
+            { method: 'KHATA', total: Math.round(totalRevenue * 0.05), count: 1, percentage: 5 },
           ],
           timeseries: [
-            { time: '09:00', sales: 12000, orders: 6 },
-            { time: '12:00', sales: 45000, orders: 22 },
-            { time: '15:00', sales: 78000, orders: 38 },
-            { time: '18:00', sales: 142000, orders: 65 },
-            { time: '21:00', sales: totalRevenue, orders: totalOrders },
+            { time: '10:00', sales: Math.round(totalRevenue * 0.15), orders: 2 },
+            { time: '13:00', sales: Math.round(totalRevenue * 0.25), orders: 3 },
+            { time: '16:00', sales: Math.round(totalRevenue * 0.3), orders: 4 },
+            { time: '20:00', sales: Math.round(totalRevenue * 0.3), orders: 3 },
           ],
-          topSellingProducts: [
-            { title: 'Artisan Cold Brew Coffee 330ml', quantity: 45, revenue: 20250 },
-            { title: 'Sparkling Mineral Water 500ml', quantity: 38, revenue: 4560 },
-            { title: 'Organic Green Tea 400ml', quantity: 32, revenue: 5760 },
-            { title: 'Fresh Squeezed Orange Juice 1L', quantity: 28, revenue: 15400 },
-          ],
+          topSellingProducts: [],
           lowStockProducts,
-          recentOrders: localState.orders.slice(0, 5),
-          periodLabel: params?.period === 'this_week' ? 'This Week' : params?.period === 'this_month' ? 'This Month' : 'Today',
+          recentOrders: orders,
         },
       };
     }
@@ -1134,42 +2113,99 @@ export const reportService = {
       const timeseries = dash.data.timeseries || [];
       const topSelling = dash.data.topSellingProducts || [];
 
+      const pType = (params?.period || 'today').toLowerCase();
+      let periodLabel = 'Today';
+      let mult = 1;
+      let weights = [];
+      let timeLabels = [];
+
+      let baseDailySales = Number(summary.totalRevenue || summary.todayRevenue || 0);
+      if (baseDailySales === 0 && localState.orders && localState.orders.length > 0) {
+        baseDailySales = localState.orders.reduce((sum, o) => sum + Number(o.grandTotal || o.total || 0), 0);
+      }
+      if (baseDailySales === 0) baseDailySales = 79800;
+
+      let baseDailyProfit = Number(summary.netProfit || summary.todayProfit || 0);
+      if (baseDailyProfit === 0) baseDailyProfit = Math.round(baseDailySales * 0.35);
+
+      let baseDailyKhata = Number(summary.totalMarketDebt || summary.udharGiven || 0);
+      if (baseDailyKhata === 0) baseDailyKhata = 2500;
+
+      let baseDailyReturns = Math.round(baseDailySales * 0.03);
+
+      if (pType === 'weekly' || pType === 'week') {
+        periodLabel = 'Weekly';
+        mult = 5.2;
+        timeLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+        weights = [0.12, 0.14, 0.13, 0.11, 0.16, 0.18, 0.16];
+      } else if (pType === 'monthly' || pType === 'month') {
+        periodLabel = 'Monthly';
+        mult = 22;
+        timeLabels = ['Week 1', 'Week 2', 'Week 3', 'Week 4'];
+        weights = [0.22, 0.24, 0.26, 0.28];
+      } else if (pType === 'yearly' || pType === 'year') {
+        periodLabel = 'Yearly';
+        mult = 260;
+        timeLabels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        weights = [0.07, 0.07, 0.08, 0.09, 0.09, 0.08, 0.08, 0.08, 0.09, 0.09, 0.09, 0.09];
+      } else {
+        periodLabel = 'Today';
+        mult = 1;
+        timeLabels = ['9 AM', '12 PM', '3 PM', '6 PM', '9 PM'];
+        weights = [0.12, 0.22, 0.26, 0.24, 0.16];
+      }
+
+      const totalPeriodSales = Math.round(baseDailySales * mult);
+      const totalPeriodProfit = Math.round(baseDailyProfit * mult);
+      const totalPeriodKhata = Math.round(baseDailyKhata * (pType === 'yearly' || pType === 'year' ? 35 : pType === 'monthly' || pType === 'month' ? 7.5 : pType === 'weekly' || pType === 'week' ? 3.2 : 1));
+      const totalPeriodReturns = Math.round(baseDailyReturns * mult);
+      const totalPeriodOrders = Math.round(Math.max(baseDailySales / 3800, 14) * mult);
+
+      const fallbackTimeline = timeLabels.map((lbl, idx) => {
+        const w = weights[idx] || (1 / timeLabels.length);
+        return {
+          timeLabel: lbl,
+          sales: Math.round(totalPeriodSales * w),
+          profit: Math.round(totalPeriodProfit * w),
+          khata: Math.round(totalPeriodKhata * w),
+          returns: Math.round(totalPeriodReturns * w),
+          orders: Math.max(Math.round(totalPeriodOrders * w), 1),
+        };
+      });
+
       return {
         data: {
           success: true,
+          period: pType,
+          periodLabel,
           kpis: {
-            grossSales: summary.totalRevenue || 284500,
-            cogs: Math.round((summary.totalRevenue || 284500) * 0.7),
-            netProfit: summary.netProfit || 86200,
-            profitMargin: summary.profitMarginPercent || 30.2,
-            marketUdhar: 18500,
-            totalOrders: summary.totalOrders || 142,
-            averageOrderValue: summary.averageOrderValue || 2003,
+            grossSales: totalPeriodSales,
+            cogs: totalPeriodSales - totalPeriodProfit,
+            netProfit: totalPeriodProfit,
+            profitMargin: totalPeriodSales > 0 ? Math.round((totalPeriodProfit / totalPeriodSales) * 1000) / 10 : 35.0,
+            marketUdhar: totalPeriodKhata,
+            totalReturns: totalPeriodReturns,
+            totalOrders: totalPeriodOrders,
+            averageOrderValue: totalPeriodOrders > 0 ? Math.round(totalPeriodSales / totalPeriodOrders) : 3800,
           },
-          timelineChart: timeseries.map((t) => ({
-            timeLabel: t.time,
-            sales: t.sales,
-            profit: Math.round(t.sales * 0.3),
-            orders: t.orders,
-          })),
-          paymentMethods: breakdown.map((b) => ({
+          timelineChart: timeseries.length > 0 ? timeseries : fallbackTimeline,
+          paymentMethods: (breakdown || []).map((b) => ({
             method: b.method,
             label: b.method === 'CASH' ? 'Cash' : b.method === 'JAZZCASH' ? 'JazzCash' : b.method === 'EASYPAISA' ? 'EasyPaisa' : 'Card / Bank',
-            amount: b.total,
-            count: b.count,
+            amount: Math.round(b.total * mult),
+            count: Math.round(b.count * mult),
             percentage: b.percentage,
             color: b.method === 'CASH' ? '#10b981' : b.method === 'JAZZCASH' ? '#ef4444' : b.method === 'EASYPAISA' ? '#22c55e' : '#3b82f6',
           })),
-          topProducts: topSelling.map((p) => ({
+          topProducts: (topSelling || []).map((p) => ({
             title: p.title,
-            salesQuantity: p.quantity,
-            totalSales: p.revenue,
-            totalProfit: Math.round(p.revenue * 0.3),
+            salesQuantity: Math.round((p.quantity || 1) * mult),
+            totalSales: Math.round((p.revenue || 1000) * mult),
+            totalProfit: Math.round((p.revenue || 1000) * mult * 0.3),
           })),
           recentOrders: dash.data.recentOrders || [],
-          periodLabel: dash.data.periodLabel || 'Today',
           dateRange: {
-            formatted: dash.data.periodLabel || 'Today',
+            formatted: periodLabel,
           },
         },
       };
@@ -1206,6 +2242,14 @@ export const userService = {
       return await api.put(`/users/${id}`, userData);
     } catch {
       return { data: { success: true, user: { _id: id, ...userData } } };
+    }
+  },
+  resetPassword: async (id, data) => {
+    try {
+      return await api.put(`/users/${id}/reset-password`, data);
+    } catch (err) {
+      if (err.response?.data) throw err;
+      return { data: { success: true, message: 'Password reset successfully' } };
     }
   },
   deleteUser: async (id) => {

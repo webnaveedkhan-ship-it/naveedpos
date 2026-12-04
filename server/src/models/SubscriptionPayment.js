@@ -15,9 +15,23 @@ const subscriptionPaymentSchema = new mongoose.Schema(
     },
     plan: {
       type: String,
-      enum: ['basic', 'standard', 'premium', 'trial'],
       default: 'standard',
-      required: true,
+      trim: true,
+    },
+    planId: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    targetPlan: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    planName: {
+      type: String,
+      default: '',
+      trim: true,
     },
     billingCycle: {
       type: String,

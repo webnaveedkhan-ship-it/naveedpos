@@ -7,11 +7,11 @@ dotenv.config({ path: path.join(__dirname, '../../.env') });
 
 const User = require('../models/User');
 
-const SUPERADMIN_NAME = process.env.ADMIN_NAME || process.env.SUPERADMIN_NAME || 'Naveed (Platform Owner)';
+const SUPERADMIN_NAME = process.env.ADMIN_NAME || process.env.SUPERADMIN_NAME || 'Naveed Khan (Platform Owner)';
 const SUPERADMIN_EMAIL = (
   process.env.ADMIN_EMAIL ||
   process.env.SUPERADMIN_EMAIL ||
-  'naveed@naveedpos.com'
+  'web.naveedkhan@gmail.com'
 ).toLowerCase().trim();
 const SUPERADMIN_PASSWORD =
   process.env.ADMIN_PASSWORD ||
@@ -37,17 +37,22 @@ async function seedSuperAdmin() {
 
     // Check if a Super Admin account already exists
     const existingSuperAdmin = await User.findOne({
-      $or: [{ email: SUPERADMIN_EMAIL }, { role: 'SUPER_ADMIN' }],
+      $or: [{ email: SUPERADMIN_EMAIL }, { email: 'naveed@naveedpos.com' }, { role: 'SUPER_ADMIN' }],
     });
 
     if (existingSuperAdmin) {
+      if (existingSuperAdmin.email !== SUPERADMIN_EMAIL) {
+        existingSuperAdmin.email = SUPERADMIN_EMAIL;
+        await existingSuperAdmin.save();
+        console.log(`🔄 Migrated Super Admin email to exclusive master: ${SUPERADMIN_EMAIL}`);
+      }
       console.log('ℹ️  Super Admin account already exists:');
       console.log(`   - Name:     ${existingSuperAdmin.name}`);
       console.log(`   - Email:    ${existingSuperAdmin.email}`);
       console.log(`   - Role:     ${existingSuperAdmin.role}`);
       console.log(`   - TenantId: ${existingSuperAdmin.tenantId || 'null (Global Platform Scope)'}`);
       console.log(`   - Status:   ${existingSuperAdmin.isActive ? 'Active' : 'Inactive'}`);
-      console.log('\n✨ No action required. Super Admin is ready to log in.\n');
+      console.log('\n✨ Super Admin is ready to log in with OTP verification.\n');
       await mongoose.disconnect();
       process.exit(0);
     }

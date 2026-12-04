@@ -1,8 +1,11 @@
+const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const Product = require('../models/Product');
 const CustomerKhata = require('../models/CustomerKhata');
 const memoryStore = require('../config/memoryStore');
 const { getDashboardMetrics } = require('./reportController');
+
+const isMemoryMode = () => Boolean(global.useMemoryStore || !mongoose.connection || mongoose.connection.readyState !== 1);
 
 const getDashboardStats = async (req, res, next) => {
   try {
@@ -20,17 +23,35 @@ const getDashboardStats = async (req, res, next) => {
     yesterdayStart.setDate(yesterdayStart.getDate() - 1);
     const yesterdayEnd = new Date(todayStart.getTime() - 1);
 
-    if (global.useMemoryStore) {
+    if (isMemoryMode()) {
       const orders = memoryStore.orders.filter(
-        (o) => o.status === 'completed' && (!tenantId || o.tenantId === tenantId)
+        (o) => o.status === 'completed' && (!tenantId || o.tenantId === tenantId || o.tenantId?.toString() === tenantId?.toString())
       );
 
-      const todayOrders = orders.filter((o) => new Date(o.createdAt) >= todayStart);
+      const isToday = (dateInput) => {
+        if (!dateInput) return false;
+        const d = new Date(dateInput);
+        const now = new Date();
+        return (
+          d >= todayStart ||
+          d.toDateString() === now.toDateString() ||
+          (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate())
+        );
+      };
+
+      const todayOrders = orders.filter((o) => isToday(o.createdAt));
       const todayRevenue = todayOrders.reduce((sum, o) => sum + (o.grandTotal || o.total || 0), 0);
+
+      let todayUnitsSold = 0;
+      todayOrders.forEach((o) => {
+        (o.items || []).forEach((item) => {
+          todayUnitsSold += Number(item.quantity || 1);
+        });
+      });
 
       const yesterdayOrders = orders.filter((o) => {
         const d = new Date(o.createdAt);
-        return d >= yesterdayStart && d <= yesterdayEnd;
+        return !isToday(o.createdAt) && d >= yesterdayStart && d <= yesterdayEnd;
       });
       const yesterdayRevenue = yesterdayOrders.reduce((sum, o) => sum + (o.grandTotal || o.total || 0), 0);
 
@@ -144,6 +165,7 @@ const getDashboardStats = async (req, res, next) => {
           revenueGrowthPercent,
           todayProfit,
           todayOrderCount: todayOrders.length,
+          todayUnitsSold: todayUnitsSold || todayOrders.length,
           cashCollectedToday: Math.round(cashCollectedToday * 100) / 100,
           totalMarketDebt: Math.round(totalMarketDebt * 100) / 100,
           totalRevenue: Math.round(orders.reduce((sum, o) => sum + (o.grandTotal || o.total || 0), 0) * 100) / 100,

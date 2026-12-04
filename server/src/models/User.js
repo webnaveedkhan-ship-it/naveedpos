@@ -39,13 +39,27 @@ const userSchema = new mongoose.Schema(
       uppercase: true,
       index: true,
     },
+    businessType: {
+      type: String,
+      default: 'GENERAL_STORE',
+      uppercase: true,
+      trim: true,
+    },
     isActive: {
+      type: Boolean,
+      default: true,
+    },
+    isApproved: {
+      type: Boolean,
+      default: true,
+    },
+    accessAllowed: {
       type: Boolean,
       default: true,
     },
     status: {
       type: String,
-      enum: ['active', 'inactive'],
+      enum: ['active', 'inactive', 'pending', 'suspended'],
       default: 'active',
     },
     phone: {
@@ -64,6 +78,10 @@ const userSchema = new mongoose.Schema(
 // Encrypt password before saving
 userSchema.pre('save', async function (next) {
   if (!this.isModified('password')) {
+    return next();
+  }
+  // Prevent double-hashing if password is already a valid bcrypt hash
+  if (typeof this.password === 'string' && /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(this.password)) {
     return next();
   }
   const salt = await bcrypt.genSalt(10);
