@@ -32,6 +32,17 @@ const {
 router.use(protect);
 router.use(superAdminOnly);
 
+// Prevent browser/CDN/proxy caching on real-time Super Admin telemetry, stores & payment queues
+router.use((req, res, next) => {
+  res.set({
+    'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+    Pragma: 'no-cache',
+    Expires: '0',
+    'Surrogate-Control': 'no-store',
+  });
+  next();
+});
+
 // Module A: Global SaaS Metrics & Financial Health
 router.get('/metrics', getGlobalMetrics);
 router.get('/stats', getGlobalMetrics); // Alias

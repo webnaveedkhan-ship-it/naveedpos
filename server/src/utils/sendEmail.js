@@ -8,14 +8,19 @@ let cachedTransporter = null;
  * and standard custom SMTP servers.
  */
 function getTransporter() {
-  const host = (process.env.SMTP_HOST || 'smtp.gmail.com').trim();
-  const port = parseInt(process.env.SMTP_PORT || '587', 10);
-  const user = (process.env.SMTP_USER || process.env.ADMIN_EMAIL || 'web.naveedkhan@gmail.com').trim();
-  const rawPass = (process.env.SMTP_PASS || '').trim();
+  const host = (process.env.EMAIL_HOST || process.env.SMTP_HOST || 'smtp.gmail.com').trim();
+  const port = parseInt(process.env.EMAIL_PORT || process.env.SMTP_PORT || '587', 10);
+  const user = (
+    process.env.EMAIL_USER ||
+    process.env.SMTP_USER ||
+    process.env.ADMIN_EMAIL ||
+    'web.naveedkhan@gmail.com'
+  ).trim();
+  const rawPass = (process.env.EMAIL_PASS || process.env.SMTP_PASS || '').trim();
   // Strip any accidental spaces from Google 16-character App Passwords
   const pass = rawPass.replace(/\s+/g, '');
 
-  if (!pass) {
+  if (!user || !pass) {
     return null;
   }
 
@@ -23,7 +28,7 @@ function getTransporter() {
   try {
     const isGmail = host.toLowerCase().includes('gmail') || user.toLowerCase().includes('@gmail.com');
 
-    if (isGmail && (!process.env.SMTP_HOST || host === 'smtp.gmail.com')) {
+    if (isGmail && !process.env.EMAIL_HOST && (!process.env.SMTP_HOST || host === 'smtp.gmail.com')) {
       cachedTransporter = nodemailer.createTransport({
         service: 'gmail',
         auth: {
@@ -61,18 +66,23 @@ async function sendEmail({ to, subject, text, html }) {
   const transporter = getTransporter();
 
   if (!transporter) {
-    console.warn(`ℹ️ [EMAIL] SMTP_PASS not configured in server/.env. Email to ${cleanEmail} logged to console only.`);
+    console.warn(`ℹ️ [EMAIL] EMAIL_PASS / SMTP_PASS not configured. Email to ${cleanEmail} logged to console only.`);
     console.log(`[Subject]: ${subject}`);
     console.log(`[Body]: ${text || html}`);
     return {
-      success: true,
+      success: process.env.NODE_ENV !== 'production',
       mode: 'console_fallback',
-      message: 'SMTP credentials missing; logged to console.',
+      message: 'EMAIL_USER / EMAIL_PASS not configured on server.',
     };
   }
 
-  const fromUser = (process.env.SMTP_USER || process.env.ADMIN_EMAIL || 'web.naveedkhan@gmail.com').trim();
-  const fromEmail = process.env.SMTP_FROM || `"NaveedPOS Security" <${fromUser}>`;
+  const fromUser = (
+    process.env.EMAIL_USER ||
+    process.env.SMTP_USER ||
+    process.env.ADMIN_EMAIL ||
+    'web.naveedkhan@gmail.com'
+  ).trim();
+  const fromEmail = process.env.EMAIL_FROM || process.env.SMTP_FROM || `"NaveedPOS Security" <${fromUser}>`;
 
   const mailOptions = {
     from: fromEmail,
@@ -120,16 +130,26 @@ async function sendOtpEmail({ to, otp, userName = 'Naveed Khan' }) {
 
   const transporter = getTransporter();
   if (!transporter) {
-    console.log(`ℹ️ [EMAIL] SMTP_PASS not set in server/.env. Enter dev code ${otp} or set SMTP_PASS in server/.env to receive real emails.`);
+    const isProd = process.env.NODE_ENV === 'production';
+    console.log(
+      `ℹ️ [EMAIL] EMAIL_PASS / SMTP_PASS not set. ${isProd ? 'Cannot dispatch email in production.' : `Local dev OTP: ${otp}`}`
+    );
     return {
-      success: true,
-      mode: 'console_fallback',
-      message: `A 6-digit verification code has been sent to ${cleanEmail}.`,
+      success: !isProd,
+      mode: isProd ? 'not_configured' : 'console_fallback',
+      message: isProd
+        ? 'Email OTP delivery is not configured on the server (set EMAIL_USER and EMAIL_PASS in Railway).'
+        : `A 6-digit verification code has been sent to ${cleanEmail}.`,
     };
   }
 
-  const fromUser = (process.env.SMTP_USER || process.env.ADMIN_EMAIL || 'web.naveedkhan@gmail.com').trim();
-  const fromEmail = process.env.SMTP_FROM || `"NaveedPOS Security" <${fromUser}>`;
+  const fromUser = (
+    process.env.EMAIL_USER ||
+    process.env.SMTP_USER ||
+    process.env.ADMIN_EMAIL ||
+    'web.naveedkhan@gmail.com'
+  ).trim();
+  const fromEmail = process.env.EMAIL_FROM || process.env.SMTP_FROM || `"NaveedPOS Security" <${fromUser}>`;
 
   const mailOptions = {
     from: fromEmail,
@@ -166,18 +186,22 @@ async function sendOtpEmail({ to, otp, userName = 'Naveed Khan' }) {
 
   try {
     const info = await transporter.sendMail(mailOptions);
-    console.log(`📧 [EMAIL] Verification OTP dispatched successfully via Gmail SMTP to ${cleanEmail} (MessageId: ${info.messageId})`);
+    console.log(`📧 [EMAIL] Verification OTP dispatched successfully via Nodemailer to ${cleanEmail} (MessageId: ${info.messageId})`);
     return {
       success: true,
       mode: 'smtp',
       messageId: info.messageId,
     };
   } catch (err) {
-    console.warn(`⚠️ [EMAIL] SMTP send error: ${err.message}. (Code logged to server console: ${otp})`);
+    const isProd = process.env.NODE_ENV === 'production';
+    console.warn(`⚠️ [EMAIL] SMTP send error: ${err.message}`);
     return {
-      success: true,
-      mode: 'console_fallback',
-      message: `SMTP delivery failed; OTP logged to server console. Code: ${otp}`,
+      success: !isProd,
+      mode: isProd ? 'error' : 'console_fallback',
+      error: err.message,
+      message: isProd
+        ? `Failed to send verification email (${err.message}). Verify EMAIL_USER and EMAIL_PASS on Railway.`
+        : `SMTP delivery failed; check server logs for local dev OTP.`,
     };
   }
 }

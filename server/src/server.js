@@ -57,10 +57,12 @@ const allowedOrigins = [
   'http://localhost:5173',
   'http://localhost:5174',
   'http://localhost:5371',
+  'http://localhost:4173',
   'http://localhost:3000',
   'http://127.0.0.1:5172',
   'http://127.0.0.1:5173',
   'http://127.0.0.1:5371',
+  'http://127.0.0.1:4173',
   ...configuredClientUrls,
 ];
 
@@ -70,14 +72,29 @@ app.use(
       // Allow server-to-server, curl, Postman, health checkers without origin
       if (!origin) return callback(null, true);
 
-      // Local development or exact whitelisted origin
-      const isLocalhost = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+      // Local development (localhost, 127.0.0.1, LAN IPs) or exact whitelisted origin
+      const isLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
+      const isLanOrigin = /^https?:\/\/(192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/.test(origin);
       const isAllowed = allowedOrigins.includes(origin);
 
-      // Allow Vercel / Netlify preview & production deployments
-      const isVercelOrNetlify = /^https:\/\/[a-zA-Z0-9_-]+(\.vercel\.app|\.netlify\.app)$/.test(origin);
+      // Allow Dev Tunnels (*.devtunnels.ms, GitHub Codespaces, ngrok, Cloudflare tunnels, LocalTunnel)
+      const isTunnelOrigin =
+        /^https:\/\/[a-zA-Z0-9.-]+\.(devtunnels\.ms|githubpreview\.dev|app\.github\.dev|ngrok-free\.app|ngrok\.io|trycloudflare\.com|loca\.lt)(:\d+)?$/.test(
+          origin
+        );
 
-      if (isLocalhost || isAllowed || isVercelOrNetlify || process.env.NODE_ENV === 'development') {
+      // Allow Vercel / Netlify / Cloudflare Pages preview & production deployments
+      const isHostingPreview =
+        /^https:\/\/[a-zA-Z0-9.-]+\.(vercel\.app|netlify\.app|pages\.dev|workers\.dev)$/.test(origin);
+
+      if (
+        isLocalhost ||
+        isLanOrigin ||
+        isAllowed ||
+        isTunnelOrigin ||
+        isHostingPreview ||
+        process.env.NODE_ENV === 'development'
+      ) {
         return callback(null, true);
       }
 
@@ -130,7 +147,7 @@ app.use('/api/upload', require('./routes/uploadRoutes'));
 app.use(notFound);
 app.use(errorHandler);
 
-const PORT = process.env.PORT || 5055;
+const PORT = process.env.PORT || 5000;
 
 if (require.main === module) {
   const server = app.listen(PORT, () => {

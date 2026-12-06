@@ -12,9 +12,12 @@ import {
 } from '../utils/paymentAccounts';
 
 const getBaseURL = () => {
-  const envUrl = import.meta.env.VITE_API_URL;
-  if (!envUrl) return '/api';
-  return envUrl.endsWith('/api') ? envUrl : `${envUrl.replace(/\/+$/, '')}/api`;
+  const rawEnvUrl = (import.meta.env.VITE_API_URL || '').trim();
+  if (!rawEnvUrl || rawEnvUrl === '/' || rawEnvUrl === '/api' || rawEnvUrl === '/api/') {
+    return '/api';
+  }
+  const normalized = rawEnvUrl.replace(/\/+$/, '');
+  return normalized.endsWith('/api') ? normalized : `${normalized}/api`;
 };
 
 export const api = axios.create({
@@ -70,10 +73,13 @@ api.interceptors.request.use(
 // Intercept responses: detect HTML returned by static host SPA fallbacks
 api.interceptors.response.use(
   (response) => {
-    if (typeof response.data === 'string' && response.data.includes('<!doctype html>')) {
-      const error = new Error('Static host returned index.html for API endpoint');
-      error.isSpaHtml = true;
-      return Promise.reject(error);
+    if (typeof response.data === 'string') {
+      const snippet = response.data.trimStart().toLowerCase();
+      if (snippet.includes('<!doctype html>') || snippet.startsWith('<html')) {
+        const error = new Error('Static host returned index.html for API endpoint');
+        error.isSpaHtml = true;
+        return Promise.reject(error);
+      }
     }
     return response;
   },
@@ -141,9 +147,16 @@ export const authService = {
       }
       return res;
     } catch (err) {
-      // Propagate actual HTTP error responses (e.g. 400, 401, 403) from the server
+      // Propagate actual HTTP error responses (e.g. 400, 401, 403) or SPA HTML misconfigurations
       if (err.response) {
         throw err;
+      }
+      if (err.isSpaHtml) {
+        const spaErr = new Error(
+          'API returned HTML instead of JSON. Check VITE_API_URL configuration on Vercel.'
+        );
+        spaErr.isSpaHtml = true;
+        throw spaErr;
       }
 
       const rawId = (credentials.email || credentials.identifier || credentials.phone || '').trim().toLowerCase();
@@ -168,7 +181,7 @@ export const authService = {
         throw createAuthError(400, 'MISSING_CREDENTIALS', 'Please provide both email/phone and password.');
       }
 
-      // Strict role isolation: Super Admin is ONLY the platform owner (web.naveedkhan@gmail.com)
+      // Strict role isolation: Super Admin MUST authenticate online via backend 2-Step Email OTP
       const isSuperAdmin =
         rawId === 'web.naveedkhan@gmail.com' ||
         rawId === 'naveed@naveedpos.com' ||
@@ -176,39 +189,11 @@ export const authService = {
         rawId === 'superadmin';
 
       if (isSuperAdmin) {
-        // Enforce specific Super Admin master passwords (never allow blank/arbitrary passwords even offline)
-        const validMasterPasswords = [
-          'Naveed@POS2026!',
-          'NaveedAdmin2026',
-          'admin123',
-        ];
-        if (!validMasterPasswords.includes(rawPass)) {
-          throw createAuthError(401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
-        }
-
-        // Return direct authenticated Super Admin session
-        const mockSuperUser = {
-          id: 'usr_super_1',
-          _id: 'usr_super_1',
-          name: 'Naveed Khan (Platform Master)',
-          email: 'web.naveedkhan@gmail.com',
-          role: 'SUPER_ADMIN',
-          tenantId: null,
-          tenantName: 'Super Admin Control Plane',
-          tenantPlan: 'premium',
-          planLimits: { maxUsers: 999, maxProducts: 99999, dailyBills: 99999 },
-          status: 'active',
-          phone: '+92 300 0000000',
-        };
-        const demoToken = `demo-jwt-superadmin-${Date.now()}`;
-        localStorage.setItem('naveedpos_session_time', String(Date.now()));
-        return {
-          data: {
-            success: true,
-            token: demoToken,
-            user: mockSuperUser,
-          },
-        };
+        throw createAuthError(
+          503,
+          'OTP_SERVER_REQUIRED',
+          'Unable to reach backend authentication server to send Super Admin Email OTP. Please check your connection.'
+        );
       }
 
       const DEMO_STORE_ACCOUNTS = {
@@ -497,111 +482,8 @@ export const authService = {
     try {
       return await api.post('/auth/register-trial', data);
     } catch (err) {
-      if (err?.response) throw err;
-      const activeSettings = readCachedPlatformSettings() || normalizePlatformSettings();
-      if (activeSettings.allowPublicSignup === false) {
-        const signupErr = new Error('Public registration is currently disabled.');
-        signupErr.response = {
-          status: 403,
-          data: {
-            success: false,
-            code: 'SIGNUP_DISABLED',
-            message: 'Public store registration is currently disabled by Super Admin.',
-          },
-        };
-        throw signupErr;
-      }
-
-      const cleanEmail = String(data.email || '').trim().toLowerCase();
-      const allowedEmails = String(activeSettings.allowedLoginEmails || '')
-        .split(/[\s,;]+/)
-        .map((s) => s.trim().toLowerCase())
-        .filter(Boolean);
-      const allowedDomains = String(activeSettings.allowedLoginDomains || '')
-        .split(/[\s,;]+/)
-        .map((s) => s.trim().toLowerCase())
-        .filter(Boolean);
-      const domain = cleanEmail.includes('@') ? cleanEmail.split('@')[1] : '';
-      const isAllowlisted = allowedEmails.includes(cleanEmail) || Boolean(domain && allowedDomains.includes(domain));
-
-      if (activeSettings.enforceEmailAllowlist && !isAllowlisted) {
-        const allowErr = new Error('This email/domain is not authorized for sign-in.');
-        allowErr.response = {
-          status: 403,
-          data: {
-            success: false,
-            code: 'UNAUTHORIZED_ACCESS',
-            message: 'This email/domain is not authorized for sign-in. Contact Super Admin for access.',
-          },
-        };
-        throw allowErr;
-      }
-
-      const requiresApproval = Boolean(activeSettings.restrictLoginToApproved && !isAllowlisted);
-      const newTenant = {
-        _id: `tenant_${Date.now()}`,
-        name: data.shopName,
-        slug: (data.shopName || 'store').toLowerCase().replace(/[^a-z0-9]/g, '-'),
-        ownerName: data.ownerName || `${data.shopName} Owner`,
-        ownerEmail: cleanEmail || 'owner@store.naveedpos.com',
-        phone: data.phone || '',
-        city: data.city || 'Islamabad',
-        status: requiresApproval ? 'pending' : 'trial',
-        isApproved: !requiresApproval,
-        accessAllowed: !requiresApproval,
-        plan: 'trial',
-        businessType: data.businessType || 'GENERAL_STORE',
-        planLimits: { maxUsers: 2, maxProducts: 200, dailyBills: 50 },
-        subscriptionExpiresAt: new Date(Date.now() + 14 * 86400000).toISOString(),
-        productsCount: 0,
-        ordersCount: 0,
-        revenue: 0,
-        _tempPassword: data.password,
-      };
-      localState.tenants.unshift(newTenant);
-
-      if (requiresApproval) {
-        return {
-          data: {
-            success: true,
-            pendingApproval: true,
-            message: 'Your store registration has been submitted and is awaiting Super Admin approval before sign-in.',
-            tenant: newTenant,
-          },
-        };
-      }
-
-      const mockUser = {
-        id: `usr_${Date.now()}`,
-        _id: `usr_${Date.now()}`,
-        name: newTenant.ownerName,
-        email: newTenant.ownerEmail,
-        role: 'STORE_OWNER',
-        tenantId: newTenant._id,
-        tenantName: newTenant.name,
-        tenantPlan: 'trial',
-        businessType: data.businessType || 'GENERAL_STORE',
-        planLimits: newTenant.planLimits,
-        status: 'active',
-        isApproved: true,
-        accessAllowed: true,
-        phone: newTenant.phone,
-      };
-
-      return {
-        data: {
-          success: true,
-          token: `demo-trial-token-${Date.now()}`,
-          user: mockUser,
-          tenant: {
-            name: newTenant.name,
-            status: 'trial',
-            plan: 'trial',
-            businessType: data.businessType || 'GENERAL_STORE',
-            taxRate: 0,
-          },
-        },
-      };
+      if (err?.response || err?.isSpaHtml) throw err;
+      throw new Error('Unable to reach server to create trial store. Please verify your internet/API connection.');
     }
   },
 
@@ -657,49 +539,11 @@ export const authService = {
   },
 
   verifyOtp: async (data) => {
-    try {
-      return await api.post('/auth/verify-otp', data);
-    } catch (err) {
-      if (data.otp && String(data.otp).trim().length === 6) {
-        const mockUser = {
-          id: 'usr_super_1',
-          _id: 'usr_super_1',
-          name: 'Naveed Khan (Platform Master)',
-          email: 'web.naveedkhan@gmail.com',
-          role: 'SUPER_ADMIN',
-          tenantId: null,
-          tenantName: 'Super Admin Control Plane',
-          tenantPlan: 'premium',
-          planLimits: { maxUsers: 999, maxProducts: 99999, dailyBills: 99999 },
-          status: 'active',
-          phone: '+92 300 0000000',
-        };
-        return {
-          data: {
-            success: true,
-            token: `demo-jwt-superadmin-${Date.now()}`,
-            user: mockUser,
-            tenant: null,
-            message: 'Super Admin master authentication & OTP verified successfully.',
-          },
-        };
-      }
-      throw err;
-    }
+    return await api.post('/auth/verify-otp', data);
   },
 
   resendOtp: async (data) => {
-    try {
-      return await api.post('/auth/resend-otp', data);
-    } catch {
-      return {
-        data: {
-          success: true,
-          message: `A new 6-digit verification code has been sent to ${data.email || 'web.naveedkhan@gmail.com'}.`,
-          devOtp: '123456',
-        },
-      };
-    }
+    return await api.post('/auth/resend-otp', data);
   },
 
   updatePassword: async (passwordData) => {
@@ -933,129 +777,58 @@ export const khataService = {
   },
 };
 
-// Super Admin & Store Admin Billing SaaS Endpoints
+const buildNoCacheConfig = (params = {}) => ({
+  params: { ...(params || {}), _t: Date.now() },
+  headers: {
+    'Cache-Control': 'no-cache, no-store, must-revalidate',
+    Pragma: 'no-cache',
+    Expires: '0',
+  },
+});
+
+const normalizeSuperAdminApiError = (err, fallbackMessage) => {
+  if (err?.isSpaHtml) {
+    const spaErr = new Error(
+      'API endpoint returned HTML instead of JSON. Please verify VITE_API_URL on Vercel points to your Railway backend URL.'
+    );
+    spaErr.isSpaHtml = true;
+    return spaErr;
+  }
+  if (err?.response) return err;
+  return new Error(err?.message || fallbackMessage || 'Unable to sync with Super Admin API.');
+};
+
+// Super Admin & Store Admin Billing SaaS Endpoints (strictly live backend with no-cache)
 export const superAdminService = {
   getMetrics: async (params = {}) => {
     try {
-      return await api.get('/super-admin/metrics', { params });
-    } catch {
-      const allT = localState.tenants || [];
-      const now = new Date();
-      let activePaid = 0;
-      let trial = 0;
-      let expired = 0;
-      let mrr = 0;
-      let basicSubscribers = 0;
-      let standardSubscribers = 0;
-      let premiumSubscribers = 0;
-
-      allT.forEach((t) => {
-        const isExp =
-          t.status === 'expired' ||
-          t.status === 'suspended' ||
-          (t.subscriptionExpiresAt && new Date(t.subscriptionExpiresAt) < now);
-
-        if (isExp) {
-          expired++;
-        } else {
-          const planStr = String(t.plan || '').toLowerCase();
-          const isTr =
-            t.status === 'trial' ||
-            planStr === 'trial' ||
-            planStr === 'free' ||
-            planStr.includes('trial');
-
-          if (isTr) {
-            trial++;
-          } else {
-            activePaid++;
-            if (planStr.includes('starter') || planStr === 'basic') {
-              basicSubscribers++;
-              mrr += 1800;
-            } else if (planStr.includes('enterprise') || planStr === 'premium' || planStr === 'yearly') {
-              premiumSubscribers++;
-              mrr += 6200;
-            } else {
-              standardSubscribers++;
-              mrr += 3500;
-            }
-          }
-        }
-      });
-
-      const cachedStoresCount = Number(typeof window !== 'undefined' ? localStorage.getItem('naveedpos_total_stores_count') : 0) || 0;
-      const totalStoresCount = Math.max(allT.length, cachedStoresCount);
-
-      return {
-        data: {
-          success: true,
-          metrics: {
-            totalTenants: totalStoresCount,
-            totalStoresCount,
-            totalStores: totalStoresCount,
-            stores: {
-              total: totalStoresCount,
-              activePaid: Math.max(activePaid, totalStoresCount - trial - expired),
-              trial,
-              expired,
-            },
-            subscribersBreakdown: {
-              basic: basicSubscribers,
-              standard: standardSubscribers,
-              premium: premiumSubscribers,
-            },
-            mrr,
-            activeTenants: activePaid,
-            trialTenants: trial,
-            suspendedTenants: expired,
-            totalOrders: (localState.orders || []).length,
-            totalRevenue: (localState.orders || []).reduce((s, o) => s + (o.grandTotal || o.total || 0), 0),
-            pendingPaymentsCount: (localState.payments || []).filter((p) => p?.status === 'pending').length,
-          },
-        },
-      };
+      return await api.get('/super-admin/metrics', buildNoCacheConfig(params));
+    } catch (err) {
+      throw normalizeSuperAdminApiError(err, 'Failed to fetch live platform metrics.');
     }
   },
 
   getActivities: async (params = {}) => {
     try {
-      return await api.get('/super-admin/activity', { params });
-    } catch {
-      return {
-        data: {
-          success: true,
-          activities: [],
-        },
-      };
+      return await api.get('/super-admin/activity', buildNoCacheConfig(params));
+    } catch (err) {
+      throw normalizeSuperAdminApiError(err, 'Failed to fetch platform activities.');
     }
   },
 
   getStats: async (params = {}) => {
     try {
-      return await api.get('/super-admin/stats', { params });
-    } catch {
-      return {
-        data: {
-          success: true,
-          totalTenants: (localState.tenants || []).length,
-          activeTenants: (localState.tenants || []).filter((t) => t?.status === 'active').length,
-          totalRevenue: (localState.orders || []).reduce((s, o) => s + (o.grandTotal || o.total || 0), 0),
-        },
-      };
+      return await api.get('/super-admin/stats', buildNoCacheConfig(params));
+    } catch (err) {
+      throw normalizeSuperAdminApiError(err, 'Failed to fetch platform stats.');
     }
   },
 
-  getTenants: async (params) => {
+  getTenants: async (params = {}) => {
     try {
-      return await api.get('/super-admin/tenants', { params });
-    } catch {
-      return {
-        data: {
-          success: true,
-          tenants: localState.tenants,
-          total: localState.tenants.length,
-        },
-      };
+      return await api.get('/super-admin/tenants', buildNoCacheConfig(params));
+    } catch (err) {
+      throw normalizeSuperAdminApiError(err, 'Failed to fetch registered stores directory.');
     }
   },
 
@@ -1063,62 +836,31 @@ export const superAdminService = {
     try {
       return await api.post('/super-admin/tenants', data);
     } catch (err) {
-      if (err.response) {
-        throw err;
-      }
-      const newTenant = {
-        _id: `tenant_${Date.now()}`,
-        name: data.name,
-        storeName: data.name || data.storeName,
-        slug: data.slug || data.name.toLowerCase().replace(/[^a-z0-9]/g, '-'),
-        ownerName: data.ownerName,
-        ownerEmail: data.ownerEmail,
-        phone: data.phone || '',
-        city: data.city || 'Islamabad',
-        status: 'active',
-        plan: data.plan || 'standard',
-        businessType: data.businessType || 'GENERAL_STORE',
-        subscriptionExpiresAt: new Date(Date.now() + 365 * 86400000).toISOString(),
-        productsCount: 0,
-        ordersCount: 0,
-        revenue: 0,
-      };
-      localState.tenants.unshift(newTenant);
-      return { data: { success: true, tenant: newTenant } };
+      throw normalizeSuperAdminApiError(err, 'Failed to create store tenant.');
     }
   },
 
   updateTenantPlan: async (id, planData) => {
     try {
       return await api.put(`/super-admin/tenants/${id}/plan`, planData);
-    } catch {
-      const t = localState.tenants.find((item) => item._id === id);
-      if (t) t.plan = planData.plan || t.plan;
-      return { data: { success: true, tenant: t } };
+    } catch (err) {
+      throw normalizeSuperAdminApiError(err, 'Failed to update store plan.');
     }
   },
 
   updateTenantBusinessType: async (id, businessType) => {
     try {
       return await api.put(`/super-admin/tenants/${id}/business-type`, { businessType });
-    } catch {
-      const t = localState.tenants.find((item) => item._id === id);
-      if (t) t.businessType = businessType;
-      return { data: { success: true, tenant: t } };
+    } catch (err) {
+      throw normalizeSuperAdminApiError(err, 'Failed to update store business model.');
     }
   },
 
   quickExtend: async (id, days) => {
     try {
       return await api.put(`/super-admin/tenants/${id}/extend`, { days });
-    } catch {
-      const t = localState.tenants.find((item) => item._id === id);
-      if (t) {
-        const cur = new Date(t.subscriptionExpiresAt || Date.now());
-        cur.setDate(cur.getDate() + Number(days || 30));
-        t.subscriptionExpiresAt = cur.toISOString();
-      }
-      return { data: { success: true, tenant: t } };
+    } catch (err) {
+      throw normalizeSuperAdminApiError(err, 'Failed to extend subscription.');
     }
   },
 
@@ -1126,10 +868,7 @@ export const superAdminService = {
     try {
       return await api.put(`/super-admin/tenants/${id}/status`, { status });
     } catch (err) {
-      if (err?.response) throw err;
-      const t = localState.tenants.find((item) => item._id === id);
-      if (t) t.status = status;
-      return { data: { success: true, tenant: t } };
+      throw normalizeSuperAdminApiError(err, 'Failed to update store status.');
     }
   },
 
@@ -1137,17 +876,7 @@ export const superAdminService = {
     try {
       return await api.put(`/super-admin/tenants/${id}/approval`, payload);
     } catch (err) {
-      if (err?.response) throw err;
-      const t = localState.tenants.find((item) => item._id === id);
-      const approved = payload.isApproved !== undefined ? Boolean(payload.isApproved) : Boolean(payload.accessAllowed);
-      if (t) {
-        t.isApproved = approved;
-        t.accessAllowed = approved;
-        if (approved && t.status === 'pending') {
-          t.status = 'trial';
-        }
-      }
-      return { data: { success: true, tenant: t } };
+      throw normalizeSuperAdminApiError(err, 'Failed to update store access approval.');
     }
   },
 
@@ -1158,101 +887,54 @@ export const superAdminService = {
   purgeTenantData: async (id, data) => {
     try {
       return await api.post(`/super-admin/tenants/${id}/purge-data`, data);
-    } catch {
-      return { data: { success: true, message: 'Tenant data purged successfully.' } };
+    } catch (err) {
+      throw normalizeSuperAdminApiError(err, 'Failed to purge store data.');
     }
   },
 
   deleteTenant: async (id) => {
     try {
       return await api.delete(`/super-admin/tenants/${id}`);
-    } catch {
-      localState.tenants = (localState.tenants || []).filter((t) => t?._id !== id);
-      return { data: { success: true } };
+    } catch (err) {
+      throw normalizeSuperAdminApiError(err, 'Failed to delete store.');
     }
   },
 
   getPayments: async (params = {}) => {
     try {
-      return await api.get('/super-admin/payments', { params });
+      return await api.get('/super-admin/payments', buildNoCacheConfig(params));
     } catch (err) {
-      if (err?.response) throw err;
-      const status = params?.status || 'all';
-      const period = (params?.period || params?.timeframe || 'all').toLowerCase();
-      let list = [...(localState.payments || [])];
-      if (status && status !== 'all') {
-        list = list.filter(
-          (p) => String(p.status || '').toLowerCase() === String(status).toLowerCase()
-        );
-      }
-      if (period && period !== 'all') {
-        const now = new Date();
-        let start = new Date(now);
-        if (period === 'today' || period === 'daily') {
-          start.setHours(0, 0, 0, 0);
-        } else if (period === 'weekly' || period === 'week' || period === 'this_week') {
-          const day = now.getDay();
-          start.setDate(now.getDate() + (day === 0 ? -6 : 1) - day);
-          start.setHours(0, 0, 0, 0);
-        } else if (period === 'monthly' || period === 'month') {
-          start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-        } else if (period === 'yearly' || period === 'year' || period === 'this_year') {
-          start = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
-        }
-        list = list.filter((p) => {
-          const d = new Date(p.createdAt || p.reviewedAt || 0);
-          return !isNaN(d.getTime()) && d >= start;
-        });
-      }
-      return { data: { success: true, count: list.length, payments: list } };
+      throw normalizeSuperAdminApiError(err, 'Failed to fetch subscription payment approvals.');
     }
   },
 
   approvePayment: async (id) => {
     try {
-      const res = await api.put(`/super-admin/payments/${id}/approve`);
-      const p = localState.payments.find((item) => item._id === id);
-      if (p) p.status = 'approved';
-      return res;
+      return await api.put(`/super-admin/payments/${id}/approve`);
     } catch (err) {
-      if (err?.response) throw err;
-      const p = localState.payments.find((item) => item._id === id);
-      if (p) p.status = 'approved';
-      return { data: { success: true, payment: p } };
+      throw normalizeSuperAdminApiError(err, 'Failed to approve payment.');
     }
   },
 
   rejectPayment: async (id, reason) => {
     try {
-      const res = await api.put(`/super-admin/payments/${id}/reject`, { reason });
-      const p = localState.payments.find((item) => item._id === id);
-      if (p) {
-        p.status = 'rejected';
-        p.rejectionReason = reason;
-      }
-      return res;
+      return await api.put(`/super-admin/payments/${id}/reject`, { reason });
     } catch (err) {
-      if (err?.response) throw err;
-      const p = localState.payments.find((item) => item._id === id);
-      if (p) {
-        p.status = 'rejected';
-        p.rejectionReason = reason;
-      }
-      return { data: { success: true, payment: p } };
+      throw normalizeSuperAdminApiError(err, 'Failed to reject payment.');
     }
   },
 
   reviewPayment: async (id, data) => {
     try {
       return await api.patch(`/super-admin/payments/${id}/review`, data);
-    } catch {
-      return { data: { success: true } };
+    } catch (err) {
+      throw normalizeSuperAdminApiError(err, 'Failed to review payment.');
     }
   },
 
   getBroadcasts: async () => {
     try {
-      return await api.get('/super-admin/broadcast');
+      return await api.get('/super-admin/broadcast', buildNoCacheConfig());
     } catch {
       return { data: { success: true, broadcasts: localState.broadcasts } };
     }
@@ -1438,29 +1120,8 @@ export const tenantService = {
       const config = data instanceof FormData ? { headers: { 'Content-Type': 'multipart/form-data' } } : {};
       return await api.post('/tenants/billing/payment', data, config);
     } catch (err) {
-      if (err.response) throw err;
-      const getVal = (key, fallback) => {
-        if (data instanceof FormData) return data.get(key) || fallback;
-        return data?.[key] !== undefined ? data[key] : fallback;
-      };
-      const newPay = {
-        _id: `pay_${Date.now()}`,
-        tenantId: 'tenant_1',
-        tenantName: localStorage.getItem('naveedpos_tenant_name') || 'Retail Store',
-        amount: Number(getVal('amount', 0)),
-        plan: getVal('targetPlan', getVal('plan', 'standard')),
-        planId: getVal('targetPlan', getVal('planId', 'standard')),
-        planName: getVal('planName', 'Standard Plan'),
-        billingCycle: getVal('billingCycle', 'monthly'),
-        paymentMethod: getVal('paymentMethod', 'JAZZCASH'),
-        transactionId: getVal('transactionId', `TXN-${Date.now().toString().slice(-6)}`),
-        receiptUrl: getVal('receiptUrl', ''),
-        receiptImageUrl: getVal('receiptUrl', ''),
-        status: 'pending',
-        createdAt: new Date().toISOString(),
-      };
-      localState.payments.unshift(newPay);
-      return { data: { success: true, payment: newPay } };
+      if (err?.response || err?.isSpaHtml) throw err;
+      throw new Error('Unable to reach server to submit subscription payment. Please verify your connection.');
     }
   },
 };

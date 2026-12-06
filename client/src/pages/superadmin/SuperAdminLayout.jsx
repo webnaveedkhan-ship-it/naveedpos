@@ -34,13 +34,7 @@ const SuperAdminLayout = () => {
     }
   });
   const [pendingSlipsCount, setPendingSlipsCount] = useState(0);
-  const [totalStoresCount, setTotalStoresCount] = useState(() => {
-    try {
-      return Number(localStorage.getItem('naveedpos_total_stores_count')) || 0;
-    } catch {
-      return 0;
-    }
-  });
+  const [totalStoresCount, setTotalStoresCount] = useState(0);
 
   // Toggle sidebar for both mobile (< 1024px drawer) and desktop (collapsed / expanded)
   const handleToggleSidebar = () => {
@@ -95,32 +89,36 @@ const SuperAdminLayout = () => {
     };
   }, []);
 
-  // Fetch live metrics badge counts
+  // Fetch live metrics badge counts (never reuse stale cache across updates)
   useEffect(() => {
     let isMounted = true;
-    superAdminService
-      .getMetrics()
-      .then((res) => {
-        if (isMounted && res.data?.success && res.data?.metrics) {
-          const m = res.data.metrics;
-          const liveStores =
-            m.stores?.total ??
-            m.totalStoresCount ??
-            m.totalTenants ??
-            m.totalStores ??
-            0;
-          if (liveStores > 0) {
+    const loadLiveBadges = () => {
+      superAdminService
+        .getMetrics()
+        .then((res) => {
+          if (isMounted && res.data?.success && res.data?.metrics) {
+            const m = res.data.metrics;
+            const liveStores =
+              m.stores?.total ??
+              m.totalStoresCount ??
+              m.totalTenants ??
+              m.totalStores ??
+              0;
             setTotalStoresCount(liveStores);
             try {
               localStorage.setItem('naveedpos_total_stores_count', String(liveStores));
             } catch {}
+            setPendingSlipsCount(m.pendingPaymentsCount ?? 0);
           }
-          setPendingSlipsCount(m.pendingPaymentsCount ?? 0);
-        }
-      })
-      .catch(() => {});
+        })
+        .catch(() => {});
+    };
+
+    loadLiveBadges();
+    window.addEventListener('naveedpos_superadmin_refresh', loadLiveBadges);
     return () => {
       isMounted = false;
+      window.removeEventListener('naveedpos_superadmin_refresh', loadLiveBadges);
     };
   }, [location.pathname]);
 

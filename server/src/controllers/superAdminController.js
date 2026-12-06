@@ -778,14 +778,16 @@ const getTenantsDirectory = async (req, res, next) => {
 
     if (isMemoryMode()) {
       let list = [...(memoryStore.tenants || [])];
+      list.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
 
       // Filter search
       if (search && search.trim() !== '') {
         const q = search.trim().toLowerCase();
         list = list.filter(
           (t) =>
-            t.name.toLowerCase().includes(q) ||
-            t.slug.toLowerCase().includes(q) ||
+            (t.name && t.name.toLowerCase().includes(q)) ||
+            (t.slug && t.slug.toLowerCase().includes(q)) ||
+            (t.ownerName && t.ownerName.toLowerCase().includes(q)) ||
             (t.ownerEmail && t.ownerEmail.toLowerCase().includes(q)) ||
             (t.phone && t.phone.includes(q)) ||
             (t.city && t.city.toLowerCase().includes(q))
@@ -904,43 +906,50 @@ const getTenantsDirectory = async (req, res, next) => {
       return res.status(200).json({
         success: true,
         count: tenantsWithUsage.length,
+        total: tenantsWithUsage.length,
         tenants: tenantsWithUsage,
       });
     }
 
-    // MongoDB Pipeline
-    const query = {};
+    // MongoDB Pipeline: combine all filters via $and so $or clauses never overwrite each other
+    const andConditions = [];
     if (search && search.trim() !== '') {
       const q = search.trim();
-      query.$or = [
-        { name: new RegExp(q, 'i') },
-        { slug: new RegExp(q, 'i') },
-        { ownerEmail: new RegExp(q, 'i') },
-        { phone: new RegExp(q, 'i') },
-        { city: new RegExp(q, 'i') },
-      ];
+      andConditions.push({
+        $or: [
+          { name: new RegExp(q, 'i') },
+          { slug: new RegExp(q, 'i') },
+          { ownerName: new RegExp(q, 'i') },
+          { ownerEmail: new RegExp(q, 'i') },
+          { phone: new RegExp(q, 'i') },
+          { city: new RegExp(q, 'i') },
+        ],
+      });
     }
     if (status && status !== 'all') {
       if (status === 'expired') {
-        query.$or = [{ status: 'expired' }, { subscriptionExpiresAt: { $lt: now } }];
+        andConditions.push({
+          $or: [{ status: 'expired' }, { subscriptionExpiresAt: { $lt: now } }],
+        });
       } else {
-        query.status = status;
+        andConditions.push({ status });
       }
     }
     if (plan && plan !== 'all') {
       const pLower = plan.toLowerCase();
       if (pLower === 'trial') {
-        query.$or = [{ plan: 'trial' }, { status: 'trial' }];
+        andConditions.push({ $or: [{ plan: 'trial' }, { status: 'trial' }] });
       } else if (pLower === 'basic' || pLower === 'starter') {
-        query.plan = { $in: ['basic', /starter/i] };
+        andConditions.push({ plan: { $in: ['basic', /starter/i] } });
       } else if (pLower === 'standard' || pLower === 'pro') {
-        query.plan = { $in: ['standard', 'monthly', /pro/i] };
+        andConditions.push({ plan: { $in: ['standard', 'monthly', /pro/i] } });
       } else if (pLower === 'premium' || pLower === 'enterprise') {
-        query.plan = { $in: ['premium', 'yearly', /enterprise/i] };
+        andConditions.push({ plan: { $in: ['premium', 'yearly', /enterprise/i] } });
       } else {
-        query.plan = plan;
+        andConditions.push({ plan });
       }
     }
+    const query = andConditions.length > 0 ? { $and: andConditions } : {};
 
     const tenants = await Tenant.find(query).sort({ createdAt: -1 });
 
@@ -2341,11 +2350,22 @@ const approvePayment = async (req, res, next) => {
 
       tenant.subscriptionExpiresAt = baseDate;
       tenant.status = 'active';
+      tenant.isApproved = true;
+      tenant.accessAllowed = true;
 
       // 2. Apply target plan limits
-      const targetPlan = (payment.plan || tenant.plan || 'standard').toLowerCase();
+      const targetPlan = (payment.targetPlan || payment.planId || payment.plan || tenant.plan || 'standard').toLowerCase();
       tenant.plan = targetPlan;
-      tenant.planLimits = getPlanLimits(targetPlan);
+      tenant.planLimits = getPlanLimits(targetPlan, tenant.businessType);
+
+      (memoryStore.users || []).forEach((u) => {
+        if (String(u.tenantId) === String(tenant._id)) {
+          u.isApproved = true;
+          u.accessAllowed = true;
+          u.isActive = true;
+          if (u.status === 'pending') u.status = 'active';
+        }
+      });
 
       // 3. Mark payment as approved
       payment.status = 'approved';
@@ -2406,10 +2426,12 @@ const approvePayment = async (req, res, next) => {
 
     tenant.subscriptionExpiresAt = baseDate;
     tenant.status = 'active';
+    tenant.isApproved = true;
+    tenant.accessAllowed = true;
 
-    const targetPlan = (payment.plan || tenant.plan || 'standard').toLowerCase();
+    const targetPlan = (payment.targetPlan || payment.planId || payment.plan || tenant.plan || 'standard').toLowerCase();
     tenant.plan = targetPlan;
-    tenant.planLimits = getPlanLimits(targetPlan);
+    tenant.planLimits = getPlanLimits(targetPlan, tenant.businessType);
 
     const reviewerId = req.user?._id || req.user?.id;
     payment.status = 'approved';
@@ -2417,7 +2439,14 @@ const approvePayment = async (req, res, next) => {
     payment.reviewedByName = (req.user?.name || 'Naveed (Super Admin)') || 'Naveed';
     payment.reviewedAt = new Date();
 
-    await Promise.all([tenant.save(), payment.save()]);
+    await Promise.all([
+      tenant.save(),
+      payment.save(),
+      User.updateMany(
+        { tenantId: tenant._id },
+        { $set: { isApproved: true, accessAllowed: true, isActive: true, status: 'active' } }
+      ),
+    ]);
 
     await recordAuditLog({
       actorId: (req.user?._id || req.user?.id || 'usr_super_1'),

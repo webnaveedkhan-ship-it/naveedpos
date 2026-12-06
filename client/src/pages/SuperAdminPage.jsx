@@ -60,6 +60,7 @@ const SuperAdminPage = ({ forcedTab }) => {
   const [auditLogs, setAuditLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [syncError, setSyncError] = useState('');
   const [selectedTimeframe, setSelectedTimeframe] = useState('monthly');
 
   // Filters
@@ -130,10 +131,11 @@ const SuperAdminPage = ({ forcedTab }) => {
   const [refreshCountdown, setRefreshCountdown] = useState(12);
   const [lastSyncedAt, setLastSyncedAt] = useState(() => new Date());
 
-  // Data Fetching
+  // Data Fetching (strictly live backend, no stale caching)
   const fetchPlatformData = useCallback(async (isSilent = false) => {
     try {
       setRefreshing(true);
+      setSyncError('');
       const [metricsRes, tenantsRes, paymentsRes, broadcastsRes, auditRes] = await Promise.all([
         superAdminService.getMetrics({ period: selectedTimeframe }),
         superAdminService.getTenants({
@@ -142,8 +144,8 @@ const SuperAdminPage = ({ forcedTab }) => {
           plan: planFilter,
         }),
         superAdminService.getPayments({
-          status: paymentStatusFilter,
-          period: paymentPeriodFilter,
+          status: 'all',
+          period: 'all',
         }),
         superAdminService.getBroadcasts(),
         superAdminService.getAuditLogs({
@@ -153,34 +155,65 @@ const SuperAdminPage = ({ forcedTab }) => {
         }),
       ]);
 
+      const fetchedPayments =
+        paymentsRes.data?.success && Array.isArray(paymentsRes.data.payments)
+          ? paymentsRes.data.payments
+          : [];
+      const fetchedTenants =
+        tenantsRes.data?.success && Array.isArray(tenantsRes.data.tenants)
+          ? tenantsRes.data.tenants
+          : [];
+
+      if (tenantsRes.data?.success) {
+        setTenants(fetchedTenants);
+      }
+      if (paymentsRes.data?.success) {
+        setPayments(fetchedPayments);
+      }
+
+      const pendingCountFromPayments = fetchedPayments.filter(
+        (p) => String(p?.status || '').toLowerCase() === 'pending'
+      ).length;
+
       if (metricsRes.data?.success) {
         setMetrics(metricsRes.data.metrics);
+        const liveStoreCount =
+          metricsRes.data.metrics?.stores?.total ??
+          metricsRes.data.metrics?.totalStoresCount ??
+          metricsRes.data.metrics?.totalTenants ??
+          fetchedTenants.length;
+        try {
+          localStorage.setItem('naveedpos_total_stores_count', String(liveStoreCount));
+        } catch {}
         if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('naveedpos_stores_count_sync', { detail: liveStoreCount }));
           window.dispatchEvent(
             new CustomEvent('naveedpos_slips_count_sync', {
-              detail: Number(metricsRes.data.metrics?.pendingPaymentsCount ?? 0),
+              detail: Number(metricsRes.data.metrics?.pendingPaymentsCount ?? pendingCountFromPayments),
             })
           );
         }
-      }
-      if (tenantsRes.data?.success && Array.isArray(tenantsRes.data.tenants)) {
-        setTenants(tenantsRes.data.tenants);
-        const tCount = tenantsRes.data.tenants.length;
+      } else if (tenantsRes.data?.success) {
+        const tCount = fetchedTenants.length;
         try {
           localStorage.setItem('naveedpos_total_stores_count', String(tCount));
         } catch {}
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('naveedpos_stores_count_sync', { detail: tCount }));
+          window.dispatchEvent(new CustomEvent('naveedpos_slips_count_sync', { detail: pendingCountFromPayments }));
         }
       }
-      if (paymentsRes.data?.success && Array.isArray(paymentsRes.data.payments)) {
-        setPayments(paymentsRes.data.payments);
-      }
+
       if (broadcastsRes.data?.success) setBroadcasts(broadcastsRes.data.broadcasts);
       if (auditRes.data?.success) setAuditLogs(auditRes.data.auditLogs);
       setLastSyncedAt(new Date());
     } catch (err) {
       console.error('Failed to load Super Admin data:', err);
+      const errMsg =
+        err?.response?.data?.message ||
+        err?.message ||
+        'Unable to synchronize live stores & payments from backend API.';
+      setSyncError(errMsg);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -190,8 +223,6 @@ const SuperAdminPage = ({ forcedTab }) => {
     searchTerm,
     statusFilter,
     planFilter,
-    paymentStatusFilter,
-    paymentPeriodFilter,
     auditActionFilter,
     auditSearchTerm,
   ]);
@@ -230,10 +261,11 @@ const SuperAdminPage = ({ forcedTab }) => {
         prev.map((t) => (t._id === tenantId ? { ...t, status: nextStatus } : t))
       );
       await superAdminService.toggleStatus(tenantId, nextStatus);
-      fetchPlatformData();
+      await fetchPlatformData(true);
+      window.dispatchEvent(new CustomEvent('naveedpos_superadmin_refresh'));
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to update store status');
-      fetchPlatformData();
+      alert(err.response?.data?.message || err.message || 'Failed to update store status');
+      fetchPlatformData(true);
     }
   };
 
@@ -257,10 +289,11 @@ const SuperAdminPage = ({ forcedTab }) => {
         accessAllowed: nextApproved,
         addToAllowlist: nextApproved,
       });
-      fetchPlatformData();
+      await fetchPlatformData(true);
+      window.dispatchEvent(new CustomEvent('naveedpos_superadmin_refresh'));
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to update store sign-in approval');
-      fetchPlatformData();
+      alert(err.response?.data?.message || err.message || 'Failed to update store sign-in approval');
+      fetchPlatformData(true);
     }
   };
 
@@ -285,10 +318,11 @@ const SuperAdminPage = ({ forcedTab }) => {
       );
       await superAdminService.quickExtend(tenantId, Number(days));
       setExtendModalTenant(null);
-      fetchPlatformData();
+      await fetchPlatformData(true);
+      window.dispatchEvent(new CustomEvent('naveedpos_superadmin_refresh'));
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to extend store subscription');
-      fetchPlatformData();
+      alert(err.response?.data?.message || err.message || 'Failed to extend store subscription');
+      fetchPlatformData(true);
     }
   };
 
@@ -314,10 +348,11 @@ const SuperAdminPage = ({ forcedTab }) => {
         })
       );
       await superAdminService.updateTenantPlan(tenantId, payload);
-      fetchPlatformData();
+      await fetchPlatformData(true);
+      window.dispatchEvent(new CustomEvent('naveedpos_superadmin_refresh'));
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to update store plan');
-      fetchPlatformData();
+      alert(err.response?.data?.message || err.message || 'Failed to update store plan');
+      fetchPlatformData(true);
     }
   };
 
@@ -429,9 +464,10 @@ const SuperAdminPage = ({ forcedTab }) => {
   const handleApprovePayment = async (paymentId) => {
     try {
       await superAdminService.approvePayment(paymentId);
-      fetchPlatformData();
+      await fetchPlatformData(true);
+      window.dispatchEvent(new CustomEvent('naveedpos_superadmin_refresh'));
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to approve payment.');
+      alert(err.response?.data?.message || err.message || 'Failed to approve payment.');
     }
   };
 
@@ -442,9 +478,10 @@ const SuperAdminPage = ({ forcedTab }) => {
     try {
       await superAdminService.rejectPayment(rejectModalPayment._id, rejectionReason);
       setRejectModalPayment(null);
-      fetchPlatformData();
+      await fetchPlatformData(true);
+      window.dispatchEvent(new CustomEvent('naveedpos_superadmin_refresh'));
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to reject payment.');
+      alert(err.response?.data?.message || err.message || 'Failed to reject payment.');
     }
   };
 
@@ -456,9 +493,10 @@ const SuperAdminPage = ({ forcedTab }) => {
     ) {
       try {
         await superAdminService.deleteTenant(tenant._id);
-        fetchPlatformData();
+        await fetchPlatformData(true);
+        window.dispatchEvent(new CustomEvent('naveedpos_superadmin_refresh'));
       } catch (err) {
-        alert(err.response?.data?.message || 'Failed to delete store.');
+        alert(err.response?.data?.message || err.message || 'Failed to delete store.');
       }
     }
   };
@@ -494,9 +532,10 @@ const SuperAdminPage = ({ forcedTab }) => {
         plan: 'standard',
         businessType: 'GENERAL_STORE',
       });
-      fetchPlatformData();
+      fetchPlatformData(true);
+      window.dispatchEvent(new CustomEvent('naveedpos_superadmin_refresh'));
     } catch (err) {
-      setModalError(err.response?.data?.message || 'Failed to create new store tenant.');
+      setModalError(err.response?.data?.message || err.message || 'Failed to create new store tenant.');
     } finally {
       setIsSubmitting(false);
     }
@@ -675,6 +714,25 @@ const SuperAdminPage = ({ forcedTab }) => {
 
       {/* Main View Area */}
       <main className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-6 pb-24 md:pb-6 max-w-7xl w-full mx-auto space-y-6 min-w-0">
+        {syncError && (
+          <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-xs">
+            <div className="flex items-start sm:items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 flex-shrink-0 mt-0.5 sm:mt-0" />
+              <div className="min-w-0">
+                <span className="font-extrabold block">Live Backend Sync Error</span>
+                <span className="text-[11px] break-words">{syncError}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => fetchPlatformData(false)}
+              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center gap-1.5 self-start sm:self-auto flex-shrink-0 transition"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>Retry Sync</span>
+            </button>
+          </div>
+        )}
         <ErrorBoundary>
           {activeTab === 'telemetry' && (
             <SuperAdminDashboard

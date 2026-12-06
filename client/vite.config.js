@@ -4,16 +4,17 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
-  const port = parseInt(process.env.PORT || env.PORT || env.VITE_PORT || '5172', 10);
+  const port = parseInt(env.VITE_PORT || '5172', 10);
+  const proxyTarget = env.VITE_PROXY_TARGET || 'http://localhost:5000';
 
   const proxyConfig = {
     '/api': {
-      target: 'http://127.0.0.1:5055',
+      target: proxyTarget,
       changeOrigin: true,
       secure: false,
     },
     '/uploads': {
-      target: 'http://127.0.0.1:5055',
+      target: proxyTarget,
       changeOrigin: true,
       secure: false,
     },
@@ -102,13 +103,21 @@ export default defineConfig(({ mode }) => {
       }),
     ],
     server: {
+      host: '0.0.0.0',
       port: port,
-      host: true,
+      strictPort: true,
+      allowedHosts: true,
+      hmr: {
+        clientPort: 443,
+        protocol: 'wss',
+      },
       proxy: proxyConfig,
     },
     preview: {
-      port: 4173,
-      host: true,
+      host: '0.0.0.0',
+      port: port,
+      strictPort: true,
+      allowedHosts: true,
       proxy: proxyConfig,
     },
   };

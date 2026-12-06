@@ -622,29 +622,32 @@ const login = async (req, res, next) => {
     }
 
     // -------------------------------------------------------------
-    // Super Admin Authentication & Routing (web.naveedkhan@gmail.com)
+    // Super Admin Authentication & Mandatory 2-Step Email OTP
     // -------------------------------------------------------------
     const isSuperAdminAccount = Boolean(authDecision.isMaster);
 
-    // 2FA OTP verification for Super Admin Master Account
-    // Enabled by default for maximum security, can be skipped with skipOtp / directLogin flags
-    const shouldSkipOtp =
-      req.body.skipOtp === true ||
-      req.body.directLogin === true ||
-      process.env.ENFORCE_SUPERADMIN_OTP === 'false';
-
-    if (isSuperAdminAccount && !shouldSkipOtp) {
-      const { code } = otpStore.set(user.email, {
+    if (isSuperAdminAccount) {
+      const { code } = await otpStore.createAsync(user.email, {
         userId: user._id || user.id,
         userRole: 'SUPER_ADMIN',
+        purpose: 'SUPERADMIN_OTP',
       });
 
-      // Dispatch OTP email (falls back to console in development)
-      await sendOtpEmail({
+      const emailResult = await sendOtpEmail({
         to: user.email,
         otp: code,
         userName: user.name || 'Naveed Khan',
       });
+
+      if (emailResult && emailResult.success === false) {
+        return res.status(500).json({
+          success: false,
+          code: 'EMAIL_DELIVERY_FAILED',
+          message:
+            emailResult.message ||
+            'Failed to send verification code email. Verify EMAIL_USER and EMAIL_PASS configuration.',
+        });
+      }
 
       const otpToken = jwt.sign(
         { id: String(user._id || user.id), email: user.email, purpose: 'SUPERADMIN_OTP' },
@@ -652,19 +655,18 @@ const login = async (req, res, next) => {
         { expiresIn: '10m' }
       );
 
-      return res.status(200).json({
+      const responsePayload = {
         success: true,
         requireOtp: true,
         email: user.email,
         otpToken,
         message: `A 6-digit verification code has been sent to ${user.email}.`,
-        devOtp: code,
-      });
-    }
+      };
+      if (process.env.NODE_ENV !== 'production' && emailResult?.mode === 'console_fallback') {
+        responsePayload.devOtp = code;
+      }
 
-    if (isSuperAdminAccount) {
-      // Direct Super Admin Login: Issue master session immediately
-      return await sendTokenResponse(user, 200, res, {}, req);
+      return res.status(200).json(responsePayload);
     }
 
     await sendTokenResponse(user, 200, res, {}, req);
@@ -1004,6 +1006,7 @@ const registerStoreAndTrial = async (req, res, next) => {
         _id: tenantId,
         name: cleanShopName,
         slug,
+        ownerName: ownerName.trim(),
         ownerEmail: cleanEmail,
         phone: cleanPhone,
         city: city.trim(),
@@ -1084,6 +1087,7 @@ const registerStoreAndTrial = async (req, res, next) => {
     const tenant = await Tenant.create({
       name: cleanShopName,
       slug,
+      ownerName: ownerName.trim(),
       ownerEmail: cleanEmail,
       phone: cleanPhone,
       city: city.trim(),
@@ -1345,8 +1349,36 @@ const verifyOtp = async (req, res, next) => {
     const cleanEmail = String(email).trim().toLowerCase();
     const cleanOtp = String(otp).trim();
 
-    // Verify OTP code
-    const verification = otpStore.verify(cleanEmail, cleanOtp);
+    if (otpToken) {
+      try {
+        const decodedOtp = jwt.verify(
+          otpToken,
+          process.env.JWT_SECRET || 'naveedpos_super_secret_jwt_key_2026_production'
+        );
+        if (
+          decodedOtp.purpose !== 'SUPERADMIN_OTP' ||
+          String(decodedOtp.email || '').toLowerCase().trim() !== cleanEmail
+        ) {
+          return res.status(401).json({
+            success: false,
+            code: 'INVALID_OTP_SESSION',
+            message: 'OTP session mismatch. Please sign in again.',
+          });
+        }
+      } catch (tokenErr) {
+        return res.status(401).json({
+          success: false,
+          code: 'EXPIRED',
+          message:
+            tokenErr.name === 'TokenExpiredError'
+              ? 'Verification session expired. Please request a new code or sign in again.'
+              : 'Invalid verification session. Please sign in again.',
+        });
+      }
+    }
+
+    // Verify hashed OTP code from MongoDB (or in-memory store fallback)
+    const verification = await otpStore.verifyAsync(cleanEmail, cleanOtp, 'SUPERADMIN_OTP');
     if (!verification.valid) {
       return res.status(400).json({
         success: false,
@@ -1437,12 +1469,35 @@ const resendOtp = async (req, res, next) => {
       });
     }
 
-    const { code } = otpStore.set(cleanEmail, { userRole: 'SUPER_ADMIN' });
-    await sendOtpEmail({
+    const cooldown = await otpStore.checkResendCooldownAsync(cleanEmail, 'SUPERADMIN_OTP');
+    if (!cooldown.allowed) {
+      return res.status(429).json({
+        success: false,
+        code: 'RESEND_COOLDOWN',
+        retryAfterSeconds: cooldown.retryAfterSeconds,
+        message: `Please wait ${cooldown.retryAfterSeconds} seconds before requesting a new verification code.`,
+      });
+    }
+
+    const { code } = await otpStore.createAsync(cleanEmail, {
+      userRole: 'SUPER_ADMIN',
+      purpose: 'SUPERADMIN_OTP',
+    });
+    const emailResult = await sendOtpEmail({
       to: cleanEmail,
       otp: code,
       userName: 'Naveed Khan',
     });
+
+    if (emailResult && emailResult.success === false) {
+      return res.status(500).json({
+        success: false,
+        code: 'EMAIL_DELIVERY_FAILED',
+        message:
+          emailResult.message ||
+          'Failed to resend verification email. Verify EMAIL_USER and EMAIL_PASS configuration.',
+      });
+    }
 
     const freshOtpToken = jwt.sign(
       { email: cleanEmail, purpose: 'SUPERADMIN_OTP' },
@@ -1450,12 +1505,16 @@ const resendOtp = async (req, res, next) => {
       { expiresIn: '10m' }
     );
 
-    return res.status(200).json({
+    const payload = {
       success: true,
       message: `A fresh 6-digit verification code has been sent to ${cleanEmail}.`,
       otpToken: freshOtpToken,
-      devOtp: code,
-    });
+    };
+    if (process.env.NODE_ENV !== 'production' && emailResult?.mode === 'console_fallback') {
+      payload.devOtp = code;
+    }
+
+    return res.status(200).json(payload);
   } catch (error) {
     if (typeof next === 'function') {
       next(error);

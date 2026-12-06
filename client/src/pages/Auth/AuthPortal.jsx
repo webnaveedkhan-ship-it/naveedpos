@@ -121,8 +121,8 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
   const [storePassword, setStorePassword] = useState('');
   const [showStorePassword, setShowStorePassword] = useState(false);
 
-  const [superAdminEmail, setSuperAdminEmail] = useState('web.naveedkhan@gmail.com');
-  const [superAdminPassword, setSuperAdminPassword] = useState('admin123');
+  const [superAdminEmail, setSuperAdminEmail] = useState('');
+  const [superAdminPassword, setSuperAdminPassword] = useState('');
   const [showSuperAdminPassword, setShowSuperAdminPassword] = useState(false);
 
   const preselectedIndustry = getIndustryFromUrl(location);
@@ -342,6 +342,7 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
     setAccessDeniedMsg('');
     setPendingApprovalMsg('');
     setSubscriptionError('');
+    setSuperAdminPassword('');
     if (tab === 'superadmin') {
       navigate('/super-admin-login', { replace: true });
     } else if (tab === 'signup') {
@@ -404,6 +405,7 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
         setOtpError('');
         setOtpSuccessMsg('');
         setOtpCountdown(60);
+        setSuperAdminPassword('');
         return;
       }
 
@@ -1107,6 +1109,9 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                           setOtpStep(false);
                           setOtpValue('');
                           setOtpError('');
+                          setOtpSuccessMsg('');
+                          setDevOtp('');
+                          setSuperAdminPassword('');
                         }}
                         className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 transition font-medium"
                       >
@@ -1130,13 +1135,13 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                 </form>
               ) : activeTab === 'superadmin' ? (
                 /* ------------------------------------------------------- */
-                /* PRIVATE SUPER ADMIN FORM                               */
+                /* PRIVATE SUPER ADMIN FORM (Autofill & Remember Disabled) */
                 /* ------------------------------------------------------- */
-                <form onSubmit={handleLoginSubmit} className="space-y-3">
+                <form onSubmit={handleLoginSubmit} autoComplete="off" className="space-y-3">
                   <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800/60 flex items-center space-x-2 text-xs text-indigo-700 dark:text-indigo-300">
                     <ShieldCheck className="w-4 h-4 flex-shrink-0 text-indigo-500" />
                     <span className="text-[11px] font-medium leading-tight">
-                      Platform Owner Scope: Full control over all store tenants, subscriptions &amp; settings.
+                      Platform Owner Scope: 2-Step Email OTP required on every sign-in.
                     </span>
                   </div>
 
@@ -1150,12 +1155,16 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                         <Mail className="w-4 h-4" />
                       </div>
                       <input
-                        type="text"
+                        type="email"
+                        name="sa_email_nocache"
                         value={superAdminEmail}
                         onChange={(e) => setSuperAdminEmail(e.target.value)}
-                        placeholder="web.naveedkhan@gmail.com"
+                        placeholder="Enter Super Admin email"
                         required
-                        autoComplete="username"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
                         className="w-full pl-9 pr-3 py-2.5 bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 focus:border-indigo-500 dark:focus:border-indigo-400 focus:ring-1 focus:ring-indigo-500 rounded-xl text-base sm:text-sm font-medium outline-none transition min-h-[44px]"
                       />
                     </div>
@@ -1172,11 +1181,12 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                       </div>
                       <input
                         type={showSuperAdminPassword ? 'text' : 'password'}
+                        name="sa_password_nocache"
                         value={superAdminPassword}
                         onChange={(e) => setSuperAdminPassword(e.target.value)}
-                        placeholder="••••••••"
+                        placeholder="Enter master password"
                         required
-                        autoComplete="current-password"
+                        autoComplete="new-password"
                         className="w-full pl-9 pr-10 py-2.5 bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 focus:border-indigo-500 dark:focus:border-indigo-400 focus:ring-1 focus:ring-indigo-500 rounded-xl text-base sm:text-sm font-medium outline-none transition min-h-[44px]"
                       />
                       <button
@@ -1190,7 +1200,7 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                     </div>
                   </div>
 
-                  {/* CTA 1: Login to Super Admin */}
+                  {/* CTA: Verify Password & Send Email OTP */}
                   <button
                     type="submit"
                     disabled={isLoading}
@@ -1201,21 +1211,10 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                     ) : (
                       <>
                         <ShieldCheck className="w-4 h-4" />
-                        <span>Access Super Admin Console</span>
+                        <span>Verify Credentials &amp; Send Email OTP</span>
                         <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
                       </>
                     )}
-                  </button>
-
-                  {/* CTA 2: 1-Click Instant Demo Access */}
-                  <button
-                    type="button"
-                    onClick={() => handleLoginSubmit(null, 'web.naveedkhan@gmail.com', 'admin123')}
-                    disabled={isLoading}
-                    className="w-full py-2 px-3 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center justify-center space-x-1.5 min-h-[40px] active:scale-[0.98]"
-                  >
-                    <Zap className="w-3.5 h-3.5 text-amber-500" />
-                    <span>⚡ 1-Click Master Access</span>
                   </button>
                 </form>
               ) : activeTab === 'login' ? (
