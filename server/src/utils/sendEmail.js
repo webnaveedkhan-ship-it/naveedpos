@@ -1,4 +1,9 @@
-const nodemailer = require('nodemailer');
+let nodemailer = null;
+try {
+  nodemailer = require('nodemailer');
+} catch (err) {
+  console.warn('⚠️ [EMAIL] Nodemailer module unavailable:', err.message);
+}
 
 let cachedTransporter = null;
 
@@ -8,24 +13,22 @@ let cachedTransporter = null;
  * and standard custom SMTP servers.
  */
 function getTransporter() {
-  const host = (process.env.EMAIL_HOST || process.env.SMTP_HOST || 'smtp.gmail.com').trim();
-  const port = parseInt(process.env.EMAIL_PORT || process.env.SMTP_PORT || '587', 10);
-  const user = (
-    process.env.EMAIL_USER ||
-    process.env.SMTP_USER ||
-    process.env.ADMIN_EMAIL ||
-    'web.naveedkhan@gmail.com'
-  ).trim();
-  const rawPass = (process.env.EMAIL_PASS || process.env.SMTP_PASS || '').trim();
-  // Strip any accidental spaces from Google 16-character App Passwords
-  const pass = rawPass.replace(/\s+/g, '');
-
-  if (!user || !pass) {
-    return null;
-  }
-
-  // Re-create transporter if credentials changed or not yet cached
   try {
+    const host = (process.env.EMAIL_HOST || process.env.SMTP_HOST || 'smtp.gmail.com').trim();
+    const port = parseInt(process.env.EMAIL_PORT || process.env.SMTP_PORT || '587', 10);
+    const user = (
+      process.env.EMAIL_USER ||
+      process.env.SMTP_USER ||
+      ''
+    ).trim();
+    const rawPass = (process.env.EMAIL_PASS || process.env.SMTP_PASS || '').trim();
+    // Strip any accidental spaces from Google 16-character App Passwords
+    const pass = rawPass.replace(/\s+/g, '');
+
+    if (!user || !pass || typeof nodemailer?.createTransport !== 'function') {
+      return null;
+    }
+
     const isGmail = host.toLowerCase().includes('gmail') || user.toLowerCase().includes('@gmail.com');
 
     if (isGmail && !process.env.EMAIL_HOST && (!process.env.SMTP_HOST || host === 'smtp.gmail.com')) {

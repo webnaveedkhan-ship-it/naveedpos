@@ -11,13 +11,24 @@ import {
   saveCachedPlatformSettings,
 } from '../utils/paymentAccounts';
 
+const PRODUCTION_API_URL = 'https://web-production-467f5719.up.railway.app/api';
+
 const getBaseURL = () => {
   const rawEnvUrl = (import.meta.env.VITE_API_URL || '').trim();
-  if (!rawEnvUrl || rawEnvUrl === '/' || rawEnvUrl === '/api' || rawEnvUrl === '/api/') {
-    return '/api';
+  if (rawEnvUrl && rawEnvUrl !== '/' && rawEnvUrl !== '/api' && rawEnvUrl !== '/api/') {
+    const normalized = rawEnvUrl.replace(/\/+$/, '');
+    return normalized.endsWith('/api') ? normalized : `${normalized}/api`;
   }
-  const normalized = rawEnvUrl.replace(/\/+$/, '');
-  return normalized.endsWith('/api') ? normalized : `${normalized}/api`;
+
+  // On Vercel / production domain, never fall back to relative '/api' (which hits SPA index.html)
+  if (import.meta.env.PROD && typeof window !== 'undefined') {
+    const host = (window.location.hostname || '').toLowerCase();
+    if (host.endsWith('.vercel.app') || host.endsWith('naveedpos.com')) {
+      return PRODUCTION_API_URL;
+    }
+  }
+
+  return '/api';
 };
 
 export const api = axios.create({

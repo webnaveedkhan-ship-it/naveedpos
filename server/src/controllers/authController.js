@@ -103,11 +103,12 @@ const sendTokenResponse = async (user, statusCode, res, extra = {}, req = null) 
     ? 'SUPER_ADMIN'
     : (rawRole === 'CASHIER' ? 'CASHIER' : 'STORE_OWNER');
 
+  const isProd = process.env.NODE_ENV === 'production';
   const cookieOptions = {
     expires: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
+    secure: isProd,
+    sameSite: isProd ? 'none' : 'lax',
   };
 
   if (typeof res.cookie === 'function') {

@@ -10,6 +10,9 @@
     "seed": "node src/seeder/seedData.js",
     "seed:admin": "node src/seed/seedSuperAdmin.js"
   },
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "compression": "^1.8.2",
