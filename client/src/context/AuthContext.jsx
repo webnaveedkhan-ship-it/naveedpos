@@ -1,5 +1,10 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { authService } from '../services/api';
+import {
+  normalizeBusinessType,
+  resolveModuleFeatures,
+  hasModuleFeature,
+} from '../config/businessVerticals';
 
 const AuthContext = createContext(null);
 
@@ -89,20 +94,26 @@ export const AuthProvider = ({ children }) => {
               ? 'SUPER_ADMIN'
               : (r === 'CASHIER' ? 'CASHIER' : 'STORE_OWNER');
 
+            const demoOverride = ['admin@naveedpos.com', 'store@naveedpos.com'].includes(em)
+              ? localStorage.getItem('naveedpos_demo_override_btype')
+              : null;
+            const resolvedBusinessType = demoOverride || serverUser.businessType || 'GENERAL_STORE';
+
             const storeName = serverUser.storeName || serverUser.tenantName || 'My Store';
             const nextUser = {
               ...serverUser,
               role: normalizedRole,
               storeName,
               tenantName: serverUser.tenantName || storeName,
+              businessType: resolvedBusinessType,
             };
 
             setUser(nextUser);
             setTenantName(storeName);
             localStorage.setItem('naveedpos_tenant_name', storeName);
-            if (serverUser.businessType) {
-              setBusinessTypeState(serverUser.businessType);
-              localStorage.setItem('naveedpos_business_type', serverUser.businessType);
+            if (resolvedBusinessType) {
+              setBusinessTypeState(resolvedBusinessType);
+              localStorage.setItem('naveedpos_business_type', resolvedBusinessType);
             }
             localStorage.setItem('user', JSON.stringify(nextUser));
           }
@@ -146,7 +157,7 @@ export const AuthProvider = ({ children }) => {
   const login = async (email, password, businessType) => {
     window.__redirectingToLogin = false;
     localStorage.removeItem('impersonatingFrom');
-    const bType = businessType || localStorage.getItem('naveedpos_business_type');
+    const bType = businessType || undefined;
     const res = await authService.login({ email, password, businessType: bType });
 
     // Intercept OTP requirement for Super Admin
@@ -160,70 +171,47 @@ export const AuthProvider = ({ children }) => {
       };
     }
 
-    if (res?.data?.success && res.data.user) {
-      const { token: receivedToken, user: rawUser } = res.data;
-      if (bType === 'RESTAURANT_CAFE' || rawUser.businessType === 'RESTAURANT_CAFE') {
-        rawUser.businessType = 'RESTAURANT_CAFE';
+    const applyAuthenticatedUser = (rawUser, receivedToken) => {
+      const emailLower = (rawUser?.email || '').toLowerCase().trim();
+      const canOverrideDemo = ['admin@naveedpos.com', 'store@naveedpos.com'].includes(emailLower);
+      const activeBType =
+        (canOverrideDemo && bType)
+          ? bType
+          : (rawUser.businessType || bType || 'GENERAL_STORE');
+
+      if (canOverrideDemo && bType) {
+        localStorage.setItem('naveedpos_demo_override_btype', bType);
+      } else {
+        localStorage.removeItem('naveedpos_demo_override_btype');
+      }
+
+      rawUser.businessType = activeBType;
+      if (['RESTAURANT_CAFE', 'PHARMACY', 'WHOLESALE', 'COSMETICS', 'GARMENTS', 'FOOTWEAR', 'PERFUME'].includes(activeBType)) {
         if (rawUser.role !== 'CASHIER') rawUser.role = 'STORE_OWNER';
       }
-      if (bType === 'PHARMACY' || rawUser.businessType === 'PHARMACY') {
-        rawUser.businessType = 'PHARMACY';
-        if (rawUser.role !== 'CASHIER') rawUser.role = 'STORE_OWNER';
-      }
-      if (bType === 'WHOLESALE' || rawUser.businessType === 'WHOLESALE') {
-        rawUser.businessType = 'WHOLESALE';
-        if (rawUser.role !== 'CASHIER') rawUser.role = 'STORE_OWNER';
-      }
+
       const receivedUser = normalizeUserData(rawUser);
+      receivedUser.businessType = activeBType;
+
       setToken(receivedToken);
       setUser(receivedUser);
       if (receivedUser.tenantName) {
         setTenantName(receivedUser.tenantName);
         localStorage.setItem('naveedpos_tenant_name', receivedUser.tenantName);
       }
-      const activeBType =
-        (['admin@naveedpos.com', 'store@naveedpos.com'].includes((receivedUser.email || '').toLowerCase()) && bType)
-          ? bType
-          : (receivedUser.businessType || bType || 'GENERAL_STORE');
       setBusinessTypeState(activeBType);
       localStorage.setItem('naveedpos_business_type', activeBType);
       localStorage.setItem('token', receivedToken);
       localStorage.setItem('user', JSON.stringify(receivedUser));
       localStorage.setItem('naveedpos_session_time', String(Date.now()));
       return receivedUser;
+    };
+
+    if (res?.data?.success && res.data.user) {
+      return applyAuthenticatedUser(res.data.user, res.data.token);
     }
     if (res?.data?.user) {
-      const rawUser = res.data.user;
-      if (bType === 'RESTAURANT_CAFE' || rawUser.businessType === 'RESTAURANT_CAFE') {
-        rawUser.businessType = 'RESTAURANT_CAFE';
-        if (rawUser.role !== 'CASHIER') rawUser.role = 'STORE_OWNER';
-      }
-      if (bType === 'PHARMACY' || rawUser.businessType === 'PHARMACY') {
-        rawUser.businessType = 'PHARMACY';
-        if (rawUser.role !== 'CASHIER') rawUser.role = 'STORE_OWNER';
-      }
-      if (bType === 'WHOLESALE' || rawUser.businessType === 'WHOLESALE') {
-        rawUser.businessType = 'WHOLESALE';
-        if (rawUser.role !== 'CASHIER') rawUser.role = 'STORE_OWNER';
-      }
-      const receivedUser = normalizeUserData(rawUser);
-      const receivedToken = res.data.token || 'demo-token';
-      setToken(receivedToken);
-      setUser(receivedUser);
-      if (receivedUser.tenantName) {
-        setTenantName(receivedUser.tenantName);
-        localStorage.setItem('naveedpos_tenant_name', receivedUser.tenantName);
-      }
-      const activeBType =
-        (['admin@naveedpos.com', 'store@naveedpos.com'].includes((receivedUser.email || '').toLowerCase()) && bType)
-          ? bType
-          : (receivedUser.businessType || bType || 'GENERAL_STORE');
-      setBusinessTypeState(activeBType);
-      localStorage.setItem('naveedpos_business_type', activeBType);
-      localStorage.setItem('token', receivedToken);
-      localStorage.setItem('user', JSON.stringify(receivedUser));
-      localStorage.setItem('naveedpos_session_time', String(Date.now()));
-      return receivedUser;
+      return applyAuthenticatedUser(res.data.user, res.data.token || 'demo-token');
     }
     throw new Error('Authentication failed');
   };
@@ -354,6 +342,7 @@ export const AuthProvider = ({ children }) => {
           'impersonatingFrom',
           'naveedpos_tenant_name',
           'naveedpos_business_type',
+          'naveedpos_demo_override_btype',
           'naveedpos_session_time',
           'naveedpos_cart',
           'activeCategory',
@@ -412,6 +401,19 @@ export const AuthProvider = ({ children }) => {
     maxKhataCustomers: 999999,
   });
 
+  const activeBusinessType = normalizeBusinessType(
+    user?.businessType || businessType || 'GENERAL_STORE'
+  );
+  const enabledFeatures = resolveModuleFeatures(
+    { ...(user || {}), businessType: activeBusinessType },
+    planLimits
+  );
+  const enabledModules = Array.isArray(user?.enabledModules) && user.enabledModules.length > 0
+    ? user.enabledModules
+    : [activeBusinessType];
+  const hasFeature = (featureKey) =>
+    hasModuleFeature({ ...(user || {}), businessType: activeBusinessType, enabledFeatures }, featureKey, planLimits);
+
   return (
     <AuthContext.Provider
       value={{
@@ -433,6 +435,10 @@ export const AuthProvider = ({ children }) => {
         tenantId: user?.tenantId || null,
         tenantPlan,
         businessType: user?.businessType || businessType || 'GENERAL_STORE',
+        activeBusinessType,
+        enabledModules,
+        enabledFeatures,
+        hasFeature,
         switchBusinessType,
         planLimits,
         isImpersonating,

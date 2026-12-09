@@ -355,10 +355,23 @@ const orderSchema = new mongoose.Schema(
       default: '',
       trim: true,
     },
+    businessType: {
+      type: String,
+      default: '',
+      index: true,
+    },
     pricingTier: {
       type: String,
       enum: ['WHOLESALE', 'RETAIL'],
       default: 'WHOLESALE',
+    },
+    moduleMetadata: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
+    schemaVersion: {
+      type: Number,
+      default: 1,
     },
     orderNote: {
       type: String,

@@ -12,14 +12,8 @@ import LowStockAlertWidget from '../components/dashboard/LowStockAlertWidget';
 import HourlySalesVelocityCard from '../components/dashboard/HourlySalesVelocityCard';
 import SevenDaySalesProfitChart from '../components/dashboard/SevenDaySalesProfitChart';
 import CashDrawerModal from '../components/pos/CashDrawerModal';
-import FootwearDashboard from '../components/dashboard/modules/FootwearDashboard';
-import GarmentsDashboard from '../components/dashboard/modules/GarmentsDashboard';
-import SupermartDashboard from '../components/dashboard/modules/SupermartDashboard';
-import PerfumeDashboard from '../components/dashboard/modules/PerfumeDashboard';
-import CosmeticsDashboard from '../components/dashboard/modules/CosmeticsDashboard';
-import RestaurantDashboard from '../components/dashboard/modules/RestaurantDashboard';
-import PharmacyDashboard from '../components/dashboard/modules/PharmacyDashboard';
-import WholesaleDashboard from '../components/dashboard/modules/WholesaleDashboard';
+import { getModuleDashboardComponent } from '../components/dashboard/modules';
+import { getVerticalConfig } from '../config/businessVerticals';
 import {
   KpiCardsSkeleton,
   ChartSkeleton,
@@ -99,6 +93,14 @@ const DashboardPage = () => {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState(() => new Date());
   const tenantId = user?.tenantId || user?._id || localStorage.getItem('naveedpos_tenant_id') || 'default_store';
+
+  const activeVerticalConfig = getVerticalConfig(activeModule);
+  const ActiveModuleDashboard = getModuleDashboardComponent(activeModule);
+  const handleModuleAddProduct = useCallback(() => {
+    navigate('/inventory?action=add');
+    setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-product')), 60);
+  }, [navigate]);
+  const handleModuleOpenPos = useCallback(() => navigate('/pos'), [navigate]);
 
   // Synchronized multi-period fetcher (with full offline aggregation support)
   const fetchDashboardData = useCallback(
@@ -468,21 +470,7 @@ const DashboardPage = () => {
               <span>{user?.tenantName || 'Store'}</span>
               <span className="text-slate-300 dark:text-slate-700 font-normal">•</span>
               <span className="text-emerald-600 dark:text-emerald-400">
-                {activeModule === 'FOOTWEAR'
-                  ? '👟 Footwear Mart'
-                  : activeModule === 'GARMENTS'
-                  ? '👕 Garments & Boutique'
-                  : activeModule === 'PERFUME'
-                  ? '🧪 Perfumery & Attar'
-                  : activeModule === 'COSMETICS'
-                  ? '💄 Cosmetics & Beauty'
-                  : activeModule === 'RESTAURANT_CAFE'
-                  ? '🍔 Restaurant & Cafe'
-                  : activeModule === 'PHARMACY'
-                  ? '💊 Pharmacy & Medical Store'
-                  : activeModule === 'WHOLESALE'
-                  ? '📦 Wholesale & FMCG Distribution'
-                  : '🛒 Supermart & Kiryana'}
+                {activeVerticalConfig.icon} {activeVerticalConfig.label}
               </span>
             </h1>
             {isRefreshing && (
@@ -534,27 +522,13 @@ const DashboardPage = () => {
       <motion.div variants={itemVariants} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs">
         <div className="flex items-center space-x-3">
           <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-lg flex-shrink-0">
-            {activeModule === 'FOOTWEAR' ? '👟' : activeModule === 'GARMENTS' ? '👕' : activeModule === 'PERFUME' ? '🧴' : activeModule === 'COSMETICS' ? '💄' : activeModule === 'RESTAURANT_CAFE' ? '🍔' : activeModule === 'PHARMACY' ? '💊' : activeModule === 'WHOLESALE' ? '📦' : '🛒'}
+            {activeVerticalConfig.icon}
           </div>
           <div>
             <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <span>Active Business Model:</span>
               <span className="px-2 py-0.5 rounded-md text-[11px] font-black bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                {activeModule === 'FOOTWEAR'
-                  ? 'Footwear & Shoe Mart'
-                  : activeModule === 'GARMENTS'
-                  ? 'Garments & Apparel Boutique'
-                  : activeModule === 'PERFUME'
-                  ? 'Perfumery & Fragrance House'
-                  : activeModule === 'COSMETICS'
-                  ? 'Cosmetics, Skincare & Beauty Mart'
-                  : activeModule === 'RESTAURANT_CAFE'
-                  ? 'Restaurant, Cafe & Fast Food POS'
-                  : activeModule === 'PHARMACY'
-                  ? 'Pharmacy, Medical Store & Healthcare POS'
-                  : activeModule === 'WHOLESALE'
-                  ? 'Wholesale, FMCG & B2B Distribution POS'
-                  : 'Super Mart & Kiryana General Store'}
+                {activeVerticalConfig.label}
               </span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -575,86 +549,11 @@ const DashboardPage = () => {
       {/* 3. Specialized Business Domain Dashboard (Footwear/Garments)  */}
       {/* ------------------------------------------------------------- */}
       <motion.div variants={itemVariants}>
-        {activeModule === 'FOOTWEAR' && (
-          <FootwearDashboard
-            statsData={statsData}
-            onAddProduct={() => {
-              navigate('/inventory?action=add');
-              setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-product')), 60);
-            }}
-            onOpenPos={() => navigate('/pos')}
-          />
-        )}
-        {activeModule === 'GARMENTS' && (
-          <GarmentsDashboard
-            statsData={statsData}
-            onAddProduct={() => {
-              navigate('/inventory?action=add');
-              setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-product')), 60);
-            }}
-            onOpenPos={() => navigate('/pos')}
-          />
-        )}
-        {activeModule === 'PERFUME' && (
-          <PerfumeDashboard
-            statsData={statsData}
-            onAddProduct={() => {
-              navigate('/inventory?action=add');
-              setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-product')), 60);
-            }}
-            onOpenPos={() => navigate('/pos')}
-          />
-        )}
-        {activeModule === 'COSMETICS' && (
-          <CosmeticsDashboard
-            statsData={statsData}
-            onAddProduct={() => {
-              navigate('/inventory?action=add');
-              setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-product')), 60);
-            }}
-            onOpenPos={() => navigate('/pos')}
-          />
-        )}
-        {activeModule === 'RESTAURANT_CAFE' && (
-          <RestaurantDashboard
-            statsData={statsData}
-            onAddProduct={() => {
-              navigate('/inventory?action=add');
-              setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-product')), 60);
-            }}
-            onOpenPos={() => navigate('/pos')}
-          />
-        )}
-        {activeModule === 'PHARMACY' && (
-          <PharmacyDashboard
-            statsData={statsData}
-            onAddProduct={() => {
-              navigate('/inventory?action=add');
-              setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-product')), 60);
-            }}
-            onOpenPos={() => navigate('/pos')}
-          />
-        )}
-        {activeModule === 'WHOLESALE' && (
-          <WholesaleDashboard
-            statsData={statsData}
-            onAddProduct={() => {
-              navigate('/inventory?action=add');
-              setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-product')), 60);
-            }}
-            onOpenPos={() => navigate('/pos')}
-          />
-        )}
-        {(!['FOOTWEAR', 'GARMENTS', 'PERFUME', 'COSMETICS', 'RESTAURANT_CAFE', 'PHARMACY', 'WHOLESALE'].includes(activeModule)) && (
-          <SupermartDashboard
-            statsData={statsData}
-            onAddProduct={() => {
-              navigate('/inventory?action=add');
-              setTimeout(() => window.dispatchEvent(new CustomEvent('open-add-product')), 60);
-            }}
-            onOpenPos={() => navigate('/pos')}
-          />
-        )}
+        <ActiveModuleDashboard
+          statsData={statsData}
+          onAddProduct={handleModuleAddProduct}
+          onOpenPos={handleModuleOpenPos}
+        />
       </motion.div>
 
       {/* 1. Synchronized Top Metric Cards (KPIs) */}

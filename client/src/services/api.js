@@ -69,12 +69,16 @@ const localState = {
   ],
 };
 
-// Attach JWT token to every request
+// Attach JWT token & active demo override header to every request
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('token');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
+    }
+    const demoOverrideBType = localStorage.getItem('naveedpos_demo_override_btype');
+    if (demoOverrideBType) {
+      config.headers['x-business-type'] = demoOverrideBType;
     }
     return config;
   },
@@ -280,23 +284,39 @@ export const authService = {
           plan: 'standard',
           phone: '+92 300 1234567',
         },
+        SUPERMARKET: {
+          id: 'usr_admin_1',
+          name: 'Tahir Mahmood (Store Owner)',
+          email: 'admin@naveedpos.com',
+          tenantId: 'tenant_1',
+          tenantName: 'Al-Madina Supermarket & Kiryana (Lahore)',
+          plan: 'standard',
+          phone: '+92 300 1234567',
+        },
       };
 
       const DEMO_ALIAS_TO_MODULE = {
-        admin: 'GENERAL_STORE',
-        store: 'GENERAL_STORE',
-        tahir: 'GENERAL_STORE',
-        'admin@naveedpos.com': 'GENERAL_STORE',
-        'store@naveedpos.com': 'GENERAL_STORE',
+        admin: 'SUPERMARKET',
+        store: 'SUPERMARKET',
+        supermarket: 'SUPERMARKET',
+        kiryana: 'SUPERMARKET',
+        tahir: 'SUPERMARKET',
+        'admin@naveedpos.com': 'SUPERMARKET',
+        'store@naveedpos.com': 'SUPERMARKET',
         khan: 'FOOTWEAR',
         footwear: 'FOOTWEAR',
+        shoes: 'FOOTWEAR',
         'khan@naveedpos.com': 'FOOTWEAR',
         metro: 'GARMENTS',
         garments: 'GARMENTS',
+        boutique: 'GARMENTS',
         'metro@naveedpos.com': 'GARMENTS',
         trial: 'PERFUME',
         perfume: 'PERFUME',
+        perfumery: 'PERFUME',
+        attar: 'PERFUME',
         'trial@naveedpos.com': 'PERFUME',
+        'perfume@naveedpos.com': 'PERFUME',
         cosmetics: 'COSMETICS',
         'cosmetics@naveedpos.com': 'COSMETICS',
         cafe: 'RESTAURANT_CAFE',
@@ -311,7 +331,11 @@ export const authService = {
         'wholesale@naveedpos.com': 'WHOLESALE',
       };
 
-      const resolvedMod = DEMO_ALIAS_TO_MODULE[rawId];
+      const requestedModule = (credentials.businessType || '').toString().trim().toUpperCase();
+      const resolvedMod =
+        (rawId === 'admin@naveedpos.com' || rawId === 'store@naveedpos.com') && requestedModule && DEMO_STORE_ACCOUNTS[requestedModule]
+          ? requestedModule
+          : DEMO_ALIAS_TO_MODULE[rawId];
       let matchedUser = null;
       let matchedTenant = null;
 

@@ -6,6 +6,7 @@ const Tenant = require('../models/Tenant');
 const memoryStore = require('../config/memoryStore');
 const { getPlanLimits } = require('../config/plans');
 const { getDummyProducts } = require('../config/dummyProducts');
+const { resolveTenantModuleContext, normalizeBusinessType } = require('../config/businessModules');
 const otpStore = require('../utils/otpStore');
 const { sendOtpEmail } = require('../utils/sendEmail');
 const {
@@ -17,7 +18,7 @@ const {
 
 const isMemoryMode = () => Boolean(global.useMemoryStore || !mongoose.connection || mongoose.connection.readyState !== 1);
 
-const generateToken = (userOrId, emailParam, roleParam) => {
+const generateToken = (userOrId, emailParam, roleParam, extraPayload = {}) => {
   let id = userOrId;
   let email = emailParam;
   let role = roleParam;
@@ -26,12 +27,16 @@ const generateToken = (userOrId, emailParam, roleParam) => {
     email = userOrId.email;
     role = userOrId.role;
   }
+  const payload = {
+    id: String(id),
+    email: email ? String(email).toLowerCase() : undefined,
+    role: role ? String(role).toUpperCase() : undefined,
+  };
+  if (extraPayload && extraPayload.demoBusinessType) {
+    payload.demoBusinessType = extraPayload.demoBusinessType;
+  }
   return jwt.sign(
-    {
-      id: String(id),
-      email: email ? String(email).toLowerCase() : undefined,
-      role: role ? String(role).toUpperCase() : undefined,
-    },
+    payload,
     process.env.JWT_SECRET || 'naveedpos_super_secret_jwt_key_2026_production',
     {
       expiresIn: process.env.JWT_EXPIRE || '30d',
@@ -39,8 +44,20 @@ const generateToken = (userOrId, emailParam, roleParam) => {
   );
 };
 
+const DEMO_OVERRIDE_EMAILS = new Set(['admin@naveedpos.com', 'store@naveedpos.com']);
+
 const sendTokenResponse = async (user, statusCode, res, extra = {}, req = null) => {
-  const token = generateToken(user);
+  const userEmailLower = (user.email || '').toLowerCase().trim();
+  const reqBusinessType = req?.body?.businessType || req?.headers?.['x-business-type'];
+  const normalizedReqBType = reqBusinessType ? normalizeBusinessType(reqBusinessType) : null;
+  const demoBusinessTypeOverride =
+    DEMO_OVERRIDE_EMAILS.has(userEmailLower) && normalizedReqBType
+      ? normalizedReqBType
+      : undefined;
+
+  const token = generateToken(user, undefined, undefined, {
+    demoBusinessType: demoBusinessTypeOverride,
+  });
 
   let tenantName = 'Super Admin Control';
   let tenantData = null;
@@ -117,11 +134,28 @@ const sendTokenResponse = async (user, statusCode, res, extra = {}, req = null) 
     } catch (_) {}
   }
 
-  const reqBusinessType = req?.body?.businessType || req?.headers?.['x-business-type'];
   const effectiveBusinessType =
-    (['admin@naveedpos.com', 'store@naveedpos.com'].includes((user.email || '').toLowerCase().trim()) && reqBusinessType)
-      ? reqBusinessType
-      : (tenantData?.businessType || user.businessType || 'GENERAL_STORE');
+    demoBusinessTypeOverride
+      ? demoBusinessTypeOverride
+      : normalizeBusinessType(tenantData?.businessType || user.businessType || 'GENERAL_STORE');
+
+  const effectivePlanLimits =
+    tenantData?.planLimits || (normalizedRole === 'SUPER_ADMIN' ? getPlanLimits('premium') : getPlanLimits('trial'));
+
+  const moduleCtx = resolveTenantModuleContext({
+    ...(tenantData || {}),
+    businessType: effectiveBusinessType,
+    planLimits: effectivePlanLimits,
+    status: tenantData?.status || 'trial',
+    plan: tenantData?.plan || 'trial',
+  });
+
+  if (tenantData) {
+    tenantData.businessType = moduleCtx.activeBusinessType;
+    tenantData.enabledModules = moduleCtx.enabledModules;
+    tenantData.enabledFeatures = moduleCtx.enabledFeatures;
+    tenantData.moduleLabel = moduleCtx.moduleLabel;
+  }
 
   return res.status(statusCode).json({
     success: true,
@@ -139,8 +173,11 @@ const sendTokenResponse = async (user, statusCode, res, extra = {}, req = null) 
       plan: tenantData?.plan || 'trial',
       trialEndsAt: tenantData?.subscriptionExpiresAt || null,
       subscriptionExpiresAt: tenantData?.subscriptionExpiresAt || null,
-      businessType: effectiveBusinessType,
-      planLimits: tenantData?.planLimits || (normalizedRole === 'SUPER_ADMIN' ? getPlanLimits('premium') : getPlanLimits('trial')),
+      businessType: moduleCtx.activeBusinessType,
+      enabledModules: moduleCtx.enabledModules,
+      enabledFeatures: moduleCtx.enabledFeatures,
+      moduleLabel: moduleCtx.moduleLabel,
+      planLimits: effectivePlanLimits,
       status: user.status || (user.isActive ? 'active' : 'inactive'),
       phone: user.phone || '',
     },
@@ -191,6 +228,8 @@ const login = async (req, res, next) => {
     const usernameAliases = {
       admin: 'admin@naveedpos.com',
       store: 'admin@naveedpos.com',
+      supermarket: 'admin@naveedpos.com',
+      kiryana: 'admin@naveedpos.com',
       'store@naveedpos.com': 'admin@naveedpos.com',
       superadmin: 'web.naveedkhan@gmail.com',
       naveed: 'web.naveedkhan@gmail.com',
@@ -198,7 +237,20 @@ const login = async (req, res, next) => {
       'naveed@naveedpos.com': 'web.naveedkhan@gmail.com',
       tahir: 'admin@naveedpos.com',
       khan: 'khan@naveedpos.com',
+      footwear: 'khan@naveedpos.com',
+      shoes: 'khan@naveedpos.com',
+      'khan@naveedpos.com': 'khan@naveedpos.com',
+      metro: 'metro@naveedpos.com',
+      garments: 'metro@naveedpos.com',
+      clothing: 'metro@naveedpos.com',
+      boutique: 'metro@naveedpos.com',
+      'metro@naveedpos.com': 'metro@naveedpos.com',
       trial: 'trial@naveedpos.com',
+      perfume: 'trial@naveedpos.com',
+      perfumery: 'trial@naveedpos.com',
+      attar: 'trial@naveedpos.com',
+      'trial@naveedpos.com': 'trial@naveedpos.com',
+      'perfume@naveedpos.com': 'trial@naveedpos.com',
       cafe: 'cafe@naveedpos.com',
       restaurant: 'cafe@naveedpos.com',
       'cafe@naveedpos.com': 'cafe@naveedpos.com',
@@ -317,246 +369,235 @@ const login = async (req, res, next) => {
       }
     }
 
-    // Auto-resolve restaurant demo account (cafe@naveedpos.com / cafe / restaurant)
-    const isRestaurantDemoTarget =
-      cleanIdentifier === 'cafe@naveedpos.com' ||
-      cleanIdentifier === 'restaurant@naveedpos.com' ||
-      cleanIdentifier === 'cafe' ||
-      cleanIdentifier === 'restaurant';
+    // Auto-resolve & provision dedicated demo store accounts across all 8 verticals
+    const DEMO_STORE_TEMPLATES = [
+      {
+        businessType: 'FOOTWEAR',
+        email: 'khan@naveedpos.com',
+        aliases: ['khan@naveedpos.com', 'khan', 'footwear', 'shoes'],
+        name: 'Naveed Khan (Footwear Owner)',
+        tenantName: 'Khan Footwear & Shoe Mart (Karachi)',
+        slug: 'khan-mart-karachi',
+        city: 'Karachi',
+        phone: '+92 321 8889900',
+        address: 'Saddar Market, Karachi',
+        receiptFooter: 'Thank You For Your Business! Exchanges within 7 days with box.',
+        plan: 'premium',
+      },
+      {
+        businessType: 'GARMENTS',
+        email: 'metro@naveedpos.com',
+        aliases: ['metro@naveedpos.com', 'metro', 'garments', 'clothing', 'apparel', 'boutique'],
+        name: 'Farhan Ali (Garments Owner)',
+        tenantName: 'Metro Garments & Boutique (Lahore)',
+        slug: 'metro-garments-lahore',
+        city: 'Lahore',
+        phone: '+92 333 4445566',
+        address: 'Liberty Market, Gulberg III, Lahore',
+        receiptFooter: 'Thank you for shopping at Metro Garments & Boutique!',
+        plan: 'standard',
+      },
+      {
+        businessType: 'SUPERMARKET',
+        email: 'admin@naveedpos.com',
+        aliases: ['admin@naveedpos.com', 'store@naveedpos.com', 'admin', 'store', 'tahir', 'supermarket', 'kiryana'],
+        name: 'Tahir Mahmood (Store Owner)',
+        tenantName: 'Al-Madina Supermarket & Kiryana (Lahore)',
+        slug: 'al-madina-lahore',
+        city: 'Lahore',
+        phone: '+92 300 1234567',
+        address: 'Shop #14, Main Commercial Boulevard, Lahore',
+        receiptFooter: 'Thank You For Shopping at Al-Madina! Returns accepted within 7 days.',
+        plan: 'standard',
+      },
+      {
+        businessType: 'PERFUME',
+        email: 'trial@naveedpos.com',
+        aliases: ['trial@naveedpos.com', 'perfume@naveedpos.com', 'attar@naveedpos.com', 'trial', 'perfume', 'perfumery', 'attar'],
+        name: 'Hamza Malik (Perfume Owner)',
+        tenantName: 'Rawalpindi Perfumery & Attar House',
+        slug: 'rawalpindi-perfumery',
+        city: 'Rawalpindi',
+        phone: '+92 334 5556677',
+        address: 'Saddar Bazaar, Rawalpindi',
+        receiptFooter: 'Pure Concentrated Attars & Signature Fragrances.',
+        plan: 'trial',
+      },
+      {
+        businessType: 'COSMETICS',
+        email: 'cosmetics@naveedpos.com',
+        aliases: ['cosmetics@naveedpos.com', 'cosmetics', 'makeup', 'beauty'],
+        name: 'Ayesha Khan (Cosmetics Store Owner)',
+        tenantName: 'Glamour Cosmetics & Beauty Lounge',
+        slug: 'glamour-cosmetics',
+        city: 'Karachi',
+        phone: '+92 322 9988776',
+        address: 'Clifton Block 5, Karachi',
+        receiptFooter: 'Enhance your natural beauty! Authentic brands only.',
+        plan: 'pro',
+      },
+      {
+        businessType: 'RESTAURANT_CAFE',
+        email: 'cafe@naveedpos.com',
+        aliases: ['cafe@naveedpos.com', 'restaurant@naveedpos.com', 'cafe', 'restaurant'],
+        name: 'Rashid Ali (Restaurant Owner)',
+        tenantName: 'Lahori Shinwari Karahi & Cafe',
+        slug: 'lahori-shinwari-cafe',
+        city: 'Lahore',
+        phone: '+92 301 7778899',
+        address: 'Food Street, Fort Road, Lahore',
+        receiptFooter: 'Shukriya for dining with us! Fresh & Authentic Taste Guaranteed.',
+        plan: 'pro',
+      },
+      {
+        businessType: 'PHARMACY',
+        email: 'pharmacy@naveedpos.com',
+        aliases: ['pharmacy@naveedpos.com', 'medical@naveedpos.com', 'pharmacy', 'medical', 'medicine', 'chemist'],
+        name: 'Dr. Tariq (Pharmacist / Store Owner)',
+        tenantName: 'Al-Shifa Pharmacy & Medical Store',
+        slug: 'al-shifa-pharmacy',
+        city: 'Rawalpindi',
+        phone: '+92 300 4567890',
+        address: 'Opposite DHQ Hospital, Rawalpindi',
+        receiptFooter: 'Always consult your physician before taking medication. Get well soon!',
+        plan: 'pro',
+      },
+      {
+        businessType: 'WHOLESALE',
+        email: 'wholesale@naveedpos.com',
+        aliases: ['wholesale@naveedpos.com', 'wholesale', 'distribution', 'fmcg', 'bulk', 'b2b'],
+        name: 'Haji Farooq (Wholesale Distributor)',
+        tenantName: 'Madina Wholesale & FMCG Distribution (Lahore)',
+        slug: 'madina-wholesale-lahore',
+        city: 'Lahore',
+        phone: '+92 300 1234567',
+        address: 'Akbari Mandi, Circular Road, Lahore',
+        receiptFooter: 'Wholesale & Carton Distributors. B2B Inquiries: +92 300 1234567',
+        plan: 'pro',
+      },
+    ];
 
-    if (!user && allowDemoAccounts && isRestaurantDemoTarget) {
+    const matchedDemoTemplate = allowDemoAccounts
+      ? DEMO_STORE_TEMPLATES.find(
+          (tpl) => tpl.aliases.includes(cleanIdentifier) || tpl.aliases.includes(resolvedEmail)
+        )
+      : null;
+
+    if (!user && matchedDemoTemplate) {
       if (isMemoryMode()) {
         user = memoryStore.users.find(
-          (u) => (u.email || '').toLowerCase() === 'cafe@naveedpos.com' || u.businessType === 'RESTAURANT_CAFE'
+          (u) =>
+            (u.email || '').toLowerCase() === matchedDemoTemplate.email ||
+            u.businessType === matchedDemoTemplate.businessType
         );
       } else {
         user = await User.findOne({
-          $or: [{ email: 'cafe@naveedpos.com' }, { email: 'restaurant@naveedpos.com' }],
+          $or: matchedDemoTemplate.aliases
+            .filter((a) => a.includes('@'))
+            .map((emailAlias) => ({ email: emailAlias })),
         }).select('+password');
 
         if (!user) {
-          let resTenant = await Tenant.findOne({
-            $or: [{ slug: 'lahori-shinwari-cafe' }, { businessType: 'RESTAURANT_CAFE' }],
+          let demoTenant = await Tenant.findOne({
+            $or: [
+              { slug: matchedDemoTemplate.slug },
+              { ownerEmail: matchedDemoTemplate.email },
+              { businessType: matchedDemoTemplate.businessType },
+            ],
           });
-          if (!resTenant) {
-            resTenant = await Tenant.create({
-              name: 'Lahori Shinwari Karahi & Cafe',
-              slug: 'lahori-shinwari-cafe',
-              ownerEmail: 'cafe@naveedpos.com',
-              phone: '+92 301 7778899',
-              city: 'Lahore',
-              businessType: 'RESTAURANT_CAFE',
-              status: 'active',
-              plan: 'pro',
+
+          const demoCtx = resolveTenantModuleContext({
+            businessType: matchedDemoTemplate.businessType,
+            status: matchedDemoTemplate.plan === 'trial' ? 'trial' : 'active',
+            plan: matchedDemoTemplate.plan,
+          });
+
+          if (!demoTenant) {
+            demoTenant = await Tenant.create({
+              name: matchedDemoTemplate.tenantName,
+              slug: matchedDemoTemplate.slug,
+              ownerName: matchedDemoTemplate.name,
+              ownerEmail: matchedDemoTemplate.email,
+              phone: matchedDemoTemplate.phone,
+              city: matchedDemoTemplate.city,
+              businessType: matchedDemoTemplate.businessType,
+              enabledModules: demoCtx.enabledModules,
+              enabledFeatures: demoCtx.enabledFeatures,
+              status: matchedDemoTemplate.plan === 'trial' ? 'trial' : 'active',
+              isApproved: true,
+              accessAllowed: true,
+              plan: matchedDemoTemplate.plan,
               subscriptionExpiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
               settings: {
                 currency: 'PKR',
                 currencySymbol: 'Rs.',
                 taxRate: 0,
-                receiptHeader: 'Lahori Shinwari Karahi & Cafe',
-                address: 'Food Street, Fort Road, Lahore',
-                receiptFooter: 'Shukriya for dining with us! Fresh & Authentic Taste Guaranteed.',
-                phone: '+92 301 7778899',
+                receiptHeader: matchedDemoTemplate.tenantName,
+                address: matchedDemoTemplate.address,
+                receiptFooter: matchedDemoTemplate.receiptFooter,
+                phone: matchedDemoTemplate.phone,
               },
             });
           }
 
-          const adminPass = process.env.ADMIN_PASSWORD || 'admin123';
           user = await User.create({
-            name: 'Rashid (Restaurant Owner)',
-            email: 'cafe@naveedpos.com',
-            password: adminPass,
+            name: matchedDemoTemplate.name,
+            email: matchedDemoTemplate.email,
+            password: 'admin123',
             role: 'STORE_OWNER',
-            tenantId: resTenant._id,
-            businessType: 'RESTAURANT_CAFE',
+            tenantId: demoTenant._id,
+            businessType: matchedDemoTemplate.businessType,
             status: 'active',
             isActive: true,
-            phone: '+92 301 7778899',
+            isApproved: true,
+            accessAllowed: true,
+            phone: matchedDemoTemplate.phone,
           });
+
+          // Seed starter retail inventory for the newly provisioned demo tenant
+          try {
+            const Product = require('../models/Product');
+            const existingProdCount = await Product.countDocuments({ tenantId: demoTenant._id });
+            if (existingProdCount === 0) {
+              const starterProducts = getDummyProducts(demoTenant._id, matchedDemoTemplate.businessType).map((p) => {
+                const { _id, ...rest } = p;
+                return rest;
+              });
+              if (starterProducts.length > 0) {
+                await Product.insertMany(starterProducts);
+              }
+            }
+          } catch (seedErr) {
+            console.warn('Demo product seeding warning (ignored):', seedErr.message);
+          }
         }
       }
     }
 
-    // Auto-resolve pharmacy demo account (pharmacy@naveedpos.com / pharmacy / medical)
-    const isPharmacyDemoTarget =
-      cleanIdentifier === 'pharmacy@naveedpos.com' ||
-      cleanIdentifier === 'medical@naveedpos.com' ||
-      cleanIdentifier === 'pharmacy' ||
-      cleanIdentifier === 'medical' ||
-      cleanIdentifier === 'chemist';
-
-    if (!user && allowDemoAccounts && isPharmacyDemoTarget) {
-      if (isMemoryMode()) {
-        user = memoryStore.users.find(
-          (u) => (u.email || '').toLowerCase() === 'pharmacy@naveedpos.com' || u.businessType === 'PHARMACY'
-        );
-      } else {
-        user = await User.findOne({
-          $or: [{ email: 'pharmacy@naveedpos.com' }, { email: 'medical@naveedpos.com' }],
-        }).select('+password');
-
-        if (!user) {
-          let pharmaTenant = await Tenant.findOne({
-            $or: [{ slug: 'al-shifa-pharmacy' }, { businessType: 'PHARMACY' }],
-          });
-          if (!pharmaTenant) {
-            pharmaTenant = await Tenant.create({
-              name: 'Al-Shifa Pharmacy & Medical Store',
-              slug: 'al-shifa-pharmacy',
-              ownerEmail: 'pharmacy@naveedpos.com',
-              phone: '+92 300 4567890',
-              city: 'Rawalpindi',
-              businessType: 'PHARMACY',
-              status: 'active',
-              plan: 'pro',
-              subscriptionExpiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
-              settings: {
-                currency: 'PKR',
-                currencySymbol: 'Rs.',
-                taxRate: 0,
-                receiptHeader: 'Al-Shifa Pharmacy & Medical Store',
-                address: 'Opposite DHQ Hospital, Rawalpindi',
-                receiptFooter: 'Always consult your physician before taking medication. Get well soon!',
-                phone: '+92 300 4567890',
-              },
-            });
-          }
-
-          const adminPass = process.env.ADMIN_PASSWORD || 'admin123';
-          user = await User.create({
-            name: 'Dr. Tariq (Pharmacist / Store Owner)',
-            email: 'pharmacy@naveedpos.com',
-            password: adminPass,
-            role: 'STORE_OWNER',
-            tenantId: pharmaTenant._id,
-            businessType: 'PHARMACY',
-            status: 'active',
-            isActive: true,
-            phone: '+92 300 4567890',
-          });
+    // Ensure dedicated demo store accounts never drift back to GENERAL_STORE in MongoDB
+    if (user && matchedDemoTemplate && matchedDemoTemplate.email !== 'admin@naveedpos.com' && !isMemoryMode()) {
+      try {
+        if (user.businessType !== matchedDemoTemplate.businessType) {
+          user.businessType = matchedDemoTemplate.businessType;
+          await User.updateOne({ _id: user._id }, { $set: { businessType: matchedDemoTemplate.businessType } });
         }
-      }
-    }
-
-    // Auto-resolve cosmetics demo account (cosmetics@naveedpos.com / cosmetics / makeup / beauty)
-    const isCosmeticsDemoTarget =
-      cleanIdentifier === 'cosmetics@naveedpos.com' ||
-      cleanIdentifier === 'cosmetics' ||
-      cleanIdentifier === 'makeup' ||
-      cleanIdentifier === 'beauty';
-
-    if (!user && allowDemoAccounts && isCosmeticsDemoTarget) {
-      if (isMemoryMode()) {
-        user = memoryStore.users.find(
-          (u) => (u.email || '').toLowerCase() === 'cosmetics@naveedpos.com' || u.businessType === 'COSMETICS'
-        );
-      } else {
-        user = await User.findOne({
-          $or: [{ email: 'cosmetics@naveedpos.com' }, { businessType: 'COSMETICS' }],
-        }).select('+password');
-
-        if (!user) {
-          let cosTenant = await Tenant.findOne({
-            $or: [{ slug: 'glamour-cosmetics' }, { businessType: 'COSMETICS' }],
-          });
-          if (!cosTenant) {
-            cosTenant = await Tenant.create({
-              name: 'Glamour Cosmetics & Beauty Lounge',
-              slug: 'glamour-cosmetics',
-              ownerEmail: 'cosmetics@naveedpos.com',
-              phone: '+92 322 9988776',
-              city: 'Karachi',
-              businessType: 'COSMETICS',
-              status: 'active',
-              plan: 'pro',
-              subscriptionExpiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
-              settings: {
-                currency: 'PKR',
-                currencySymbol: 'Rs.',
-                taxRate: 0,
-                receiptHeader: 'Glamour Cosmetics & Beauty Lounge',
-                address: 'Clifton Block 5, Karachi',
-                receiptFooter: 'Enhance your natural beauty! Authentic brands only.',
-                phone: '+92 322 9988776',
-              },
-            });
+        if (user.tenantId) {
+          const linkedTenant = await Tenant.findById(user.tenantId);
+          if (linkedTenant && linkedTenant.businessType !== matchedDemoTemplate.businessType) {
+            linkedTenant.businessType = matchedDemoTemplate.businessType;
+            await Tenant.updateOne(
+              { _id: linkedTenant._id },
+              {
+                $set: {
+                  businessType: matchedDemoTemplate.businessType,
+                  enabledModules: [matchedDemoTemplate.businessType],
+                },
+              }
+            );
           }
-
-          const adminPass = process.env.ADMIN_PASSWORD || 'admin123';
-          user = await User.create({
-            name: 'Ayesha (Cosmetics Store Owner)',
-            email: 'cosmetics@naveedpos.com',
-            password: adminPass,
-            role: 'STORE_OWNER',
-            tenantId: cosTenant._id,
-            businessType: 'COSMETICS',
-            status: 'active',
-            isActive: true,
-            phone: '+92 322 9988776',
-          });
         }
-      }
-    }
-
-    // Auto-resolve wholesale demo account (wholesale@naveedpos.com / wholesale / distribution / fmcg / bulk)
-    const isWholesaleDemoTarget =
-      cleanIdentifier === 'wholesale@naveedpos.com' ||
-      cleanIdentifier === 'wholesale' ||
-      cleanIdentifier === 'distribution' ||
-      cleanIdentifier === 'fmcg' ||
-      cleanIdentifier === 'bulk' ||
-      cleanIdentifier === 'b2b';
-
-    if (!user && allowDemoAccounts && isWholesaleDemoTarget) {
-      if (isMemoryMode()) {
-        user = memoryStore.users.find(
-          (u) => (u.email || '').toLowerCase() === 'wholesale@naveedpos.com' || u.businessType === 'WHOLESALE'
-        );
-      } else {
-        user = await User.findOne({
-          $or: [{ email: 'wholesale@naveedpos.com' }, { businessType: 'WHOLESALE' }],
-        }).select('+password');
-
-        if (!user) {
-          let wsTenant = await Tenant.findOne({
-            $or: [{ slug: 'madina-wholesale-lahore' }, { businessType: 'WHOLESALE' }],
-          });
-          if (!wsTenant) {
-            wsTenant = await Tenant.create({
-              name: 'Madina Wholesale & FMCG Distribution (Lahore)',
-              slug: 'madina-wholesale-lahore',
-              ownerEmail: 'wholesale@naveedpos.com',
-              phone: '+92 300 1234567',
-              city: 'Lahore',
-              businessType: 'WHOLESALE',
-              status: 'active',
-              plan: 'pro',
-              subscriptionExpiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
-              settings: {
-                currency: 'PKR',
-                currencySymbol: 'Rs.',
-                taxRate: 0,
-                receiptHeader: 'Madina Wholesale & FMCG Distribution',
-                address: 'Akbari Mandi, Circular Road, Lahore',
-                receiptFooter: 'Wholesale & Carton Distributors. B2B Inquiries: +92 300 1234567',
-                phone: '+92 300 1234567',
-              },
-            });
-          }
-
-          const adminPass = process.env.ADMIN_PASSWORD || 'admin123';
-          user = await User.create({
-            name: 'Haji Naveed (Wholesale Dealer)',
-            email: 'wholesale@naveedpos.com',
-            password: adminPass,
-            role: 'STORE_OWNER',
-            tenantId: wsTenant._id,
-            businessType: 'WHOLESALE',
-            status: 'active',
-            isActive: true,
-            phone: '+92 300 1234567',
-          });
-        }
+      } catch (repairErr) {
+        console.warn('Demo vertical repair warning (ignored):', repairErr.message);
       }
     }
 
@@ -586,6 +627,13 @@ const login = async (req, res, next) => {
       isMatch = await bcrypt.compare(password, user.password);
       if (!isMatch && typeof password === 'string' && password.trim() !== password) {
         isMatch = await bcrypt.compare(password.trim(), user.password);
+      }
+    }
+
+    if (!isMatch && allowDemoAccounts && matchedDemoTemplate && password.trim() === 'admin123') {
+      const demoEmailSet = new Set(DEMO_STORE_TEMPLATES.map((t) => t.email));
+      if (demoEmailSet.has((user.email || '').toLowerCase().trim())) {
+        isMatch = true;
       }
     }
 
@@ -883,6 +931,14 @@ const getMe = async (req, res, next) => {
 
     const rawRole = (req.user.role || '').toUpperCase();
     const rawEmail = (req.user.email || '').toLowerCase().trim();
+
+    const demoHeaderOrJwtType =
+      DEMO_OVERRIDE_EMAILS.has(rawEmail)
+        ? (req.demoBusinessType || req.headers?.['x-business-type'])
+        : null;
+    if (demoHeaderOrJwtType) {
+      businessType = normalizeBusinessType(demoHeaderOrJwtType, businessType);
+    }
     const MASTER_EMAIL = (process.env.ADMIN_EMAIL || 'web.naveedkhan@gmail.com').toLowerCase().trim();
     const isMasterSuperAdmin =
       (rawEmail === 'web.naveedkhan@gmail.com' || rawEmail === MASTER_EMAIL || rawEmail === 'naveed@naveedpos.com') &&
@@ -900,6 +956,29 @@ const getMe = async (req, res, next) => {
       ? Math.max(0, Math.ceil((new Date(subscriptionExpiresAt) - new Date()) / (1000 * 60 * 60 * 24)))
       : null;
 
+    let storedEnabledModules;
+    let storedEnabledFeatures;
+    if (req.user.tenantId) {
+      if (isMemoryMode()) {
+        const memTenant = memoryStore.tenants.find((item) => item._id === req.user.tenantId);
+        storedEnabledModules = memTenant?.enabledModules;
+        storedEnabledFeatures = memTenant?.enabledFeatures;
+      } else {
+        const dbTenant = await Tenant.findById(req.user.tenantId).select('enabledModules enabledFeatures');
+        storedEnabledModules = dbTenant?.enabledModules;
+        storedEnabledFeatures = dbTenant?.enabledFeatures;
+      }
+    }
+
+    const moduleCtx = resolveTenantModuleContext({
+      businessType,
+      planLimits,
+      status: tenantStatus,
+      plan: tenantPlan,
+      enabledModules: storedEnabledModules,
+      enabledFeatures: storedEnabledFeatures,
+    });
+
     res.status(200).json({
       success: true,
       user: {
@@ -913,7 +992,10 @@ const getMe = async (req, res, next) => {
         storeName: tenantName,
         tenantStatus,
         tenantPlan,
-        businessType,
+        businessType: moduleCtx.activeBusinessType,
+        enabledModules: moduleCtx.enabledModules,
+        enabledFeatures: moduleCtx.enabledFeatures,
+        moduleLabel: moduleCtx.moduleLabel,
         planLimits,
         subscriptionExpiresAt,
         daysRemaining,
@@ -1016,6 +1098,12 @@ const registerStoreAndTrial = async (req, res, next) => {
         accessAllowed: initialApprovedFlag,
         plan: 'trial',
         businessType: normalizedBusinessType,
+        enabledModules: [normalizedBusinessType],
+        enabledFeatures: resolveTenantModuleContext({
+          businessType: normalizedBusinessType,
+          status: initialTenantStatus,
+          plan: 'trial',
+        }).enabledFeatures,
         subscriptionExpiresAt: trialExpiry,
         maxUsers: 5,
         maxProducts: 1000,
@@ -1097,6 +1185,12 @@ const registerStoreAndTrial = async (req, res, next) => {
       accessAllowed: initialApprovedFlag,
       plan: 'trial',
       businessType: normalizedBusinessType,
+      enabledModules: [normalizedBusinessType],
+      enabledFeatures: resolveTenantModuleContext({
+        businessType: normalizedBusinessType,
+        status: initialTenantStatus,
+        plan: 'trial',
+      }).enabledFeatures,
       subscriptionExpiresAt: trialExpiry,
       settings: {
         currency: 'PKR',

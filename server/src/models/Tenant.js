@@ -65,6 +65,22 @@ const tenantSchema = new mongoose.Schema(
       default: 'GENERAL_STORE',
       index: true,
     },
+    enabledModules: {
+      type: [String],
+      default: [],
+    },
+    enabledFeatures: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
+    moduleMetadata: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
+    schemaVersion: {
+      type: Number,
+      default: 1,
+    },
     planLimits: {
       maxProducts: { type: Number, default: 1500 },
       maxKhataCustomers: { type: Number, default: 5000 },

@@ -258,19 +258,24 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
     try {
       localStorage.removeItem('impersonatingFrom');
       setActiveTab('login');
-      localStorage.setItem('naveedpos_business_type', modType);
+      const normalizedTarget = modType === 'GENERAL_STORE' ? 'SUPERMARKET' : modType;
+      localStorage.setItem('naveedpos_business_type', normalizedTarget);
       setSelectedBusinessModule(modType);
-      if (modType === 'RESTAURANT_CAFE') {
-        await handleLoginSubmit(null, 'cafe@naveedpos.com', 'admin123', 'RESTAURANT_CAFE');
-      } else if (modType === 'PHARMACY') {
-        await handleLoginSubmit(null, 'pharmacy@naveedpos.com', 'admin123', 'PHARMACY');
-      } else if (modType === 'WHOLESALE') {
-        await handleLoginSubmit(null, 'wholesale@naveedpos.com', 'admin123', 'WHOLESALE');
-      } else if (modType === 'COSMETICS') {
-        await handleLoginSubmit(null, 'cosmetics@naveedpos.com', 'admin123', 'COSMETICS');
-      } else {
-        await handleLoginSubmit(null, 'admin@naveedpos.com', 'admin123', modType);
-      }
+
+      const DEMO_CREDENTIALS_BY_MODULE = {
+        FOOTWEAR: 'khan@naveedpos.com',
+        GARMENTS: 'metro@naveedpos.com',
+        GENERAL_STORE: 'admin@naveedpos.com',
+        SUPERMARKET: 'admin@naveedpos.com',
+        PERFUME: 'trial@naveedpos.com',
+        COSMETICS: 'cosmetics@naveedpos.com',
+        RESTAURANT_CAFE: 'cafe@naveedpos.com',
+        PHARMACY: 'pharmacy@naveedpos.com',
+        WHOLESALE: 'wholesale@naveedpos.com',
+      };
+
+      const targetEmail = DEMO_CREDENTIALS_BY_MODULE[modType] || 'admin@naveedpos.com';
+      await handleLoginSubmit(null, targetEmail, 'admin123', normalizedTarget);
     } catch (err) {
       console.error('Launch Demo Error:', err);
     }
@@ -383,15 +388,26 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
       setPendingApprovalMsg('');
       setSubscriptionError('');
 
+      const lowerId = idToUse.toLowerCase();
       const targetBType =
         overrideBusinessType ||
-        (overrideId === 'cafe@naveedpos.com' || idToUse.toLowerCase().includes('cafe')
+        (lowerId.includes('cafe') || lowerId.includes('restaurant')
           ? 'RESTAURANT_CAFE'
-          : (overrideId === 'pharmacy@naveedpos.com' || idToUse.toLowerCase().includes('pharmacy') || idToUse.toLowerCase().includes('medical')
-            ? 'PHARMACY'
-            : (overrideId === 'wholesale@naveedpos.com' || idToUse.toLowerCase().includes('wholesale') || idToUse.toLowerCase().includes('distribution')
-              ? 'WHOLESALE'
-              : selectedBusinessModule)));
+          : lowerId.includes('pharmacy') || lowerId.includes('medical') || lowerId.includes('chemist')
+          ? 'PHARMACY'
+          : lowerId.includes('wholesale') || lowerId.includes('distribution')
+          ? 'WHOLESALE'
+          : lowerId.includes('cosmetic') || lowerId.includes('makeup') || lowerId.includes('beauty')
+          ? 'COSMETICS'
+          : lowerId.includes('khan@naveedpos') || lowerId === 'khan' || lowerId.includes('footwear')
+          ? 'FOOTWEAR'
+          : lowerId.includes('metro@naveedpos') || lowerId === 'metro' || lowerId.includes('garment')
+          ? 'GARMENTS'
+          : lowerId.includes('trial@naveedpos') || lowerId === 'trial' || lowerId.includes('perfume')
+          ? 'PERFUME'
+          : lowerId === 'admin@naveedpos.com' || lowerId === 'store@naveedpos.com'
+          ? selectedBusinessModule
+          : undefined);
       const loggedInUser = await login(idToUse, passToUse, targetBType);
 
       // Intercept OTP requirement for Super Admin (web.naveedkhan@gmail.com)

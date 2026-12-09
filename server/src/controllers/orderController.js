@@ -5,6 +5,7 @@ const Tenant = require('../models/Tenant');
 const CustomerKhata = require('../models/CustomerKhata');
 const SalesReturn = require('../models/SalesReturn');
 const memoryStore = require('../config/memoryStore');
+const { normalizeBusinessType } = require('../config/businessModules');
 
 const isMemoryMode = () => Boolean(global.useMemoryStore || !mongoose.connection || mongoose.connection.readyState !== 1);
 
@@ -419,6 +420,11 @@ const createOrder = async (req, res, next) => {
         shopName: (req.body.shopName || shopName || customer?.shopName || (khataCustomer ? khataCustomer.shopName : '') || '').toString().trim(),
         partyName: (req.body.partyName || partyName || customer?.name || '').toString().trim(),
         pricingTier: (req.body.pricingTier || pricingTier || 'WHOLESALE').toString().toUpperCase(),
+        moduleMetadata:
+          req.body.moduleMetadata && typeof req.body.moduleMetadata === 'object'
+            ? req.body.moduleMetadata
+            : {},
+        schemaVersion: 1,
         orderNote: orderNote || notes || '',
         status: 'completed',
         notes: orderNote || notes || '',
@@ -554,6 +560,7 @@ const createOrder = async (req, res, next) => {
 
     const order = await Order.create({
       tenantId,
+      businessType: normalizeBusinessType(req.body.businessType || req.user?.businessType, 'GENERAL_STORE'),
       orderNumber,
       cashier: req.user._id,
       cashierName: req.user.name,
@@ -612,6 +619,11 @@ const createOrder = async (req, res, next) => {
       shopName: (shopName || req.body.shopName || khataCustomer?.shopName || '').toString().trim(),
       partyName: (partyName || req.body.partyName || customer?.name || khataCustomer?.name || '').toString().trim(),
       pricingTier: (pricingTier || req.body.pricingTier || 'WHOLESALE').toString().toUpperCase(),
+      moduleMetadata:
+        req.body.moduleMetadata && typeof req.body.moduleMetadata === 'object'
+          ? req.body.moduleMetadata
+          : {},
+      schemaVersion: 1,
       orderNote: orderNote || notes || '',
       status: 'completed',
       notes: orderNote || notes || '',

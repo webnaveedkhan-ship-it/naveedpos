@@ -254,9 +254,156 @@ export const VERTICAL_CONFIGS = {
   },
 };
 
+export const MODULE_DEFAULT_FEATURES = {
+  SUPERMARKET: {
+    barcodeScanning: true,
+    looseWeightUnits: true,
+    expiryTracking: true,
+    batchTracking: false,
+    variantMatrix: false,
+    kitchenOrderTicket: false,
+    tableManagement: false,
+    wholesaleTierPricing: false,
+    bulkCartonMath: true,
+    attarVolumeUnits: false,
+    fractionalDispensing: false,
+  },
+  FOOTWEAR: {
+    barcodeScanning: true,
+    looseWeightUnits: false,
+    expiryTracking: false,
+    batchTracking: false,
+    variantMatrix: true,
+    kitchenOrderTicket: false,
+    tableManagement: false,
+    wholesaleTierPricing: false,
+    bulkCartonMath: false,
+    attarVolumeUnits: false,
+    fractionalDispensing: false,
+  },
+  GARMENTS: {
+    barcodeScanning: true,
+    looseWeightUnits: false,
+    expiryTracking: false,
+    batchTracking: false,
+    variantMatrix: true,
+    kitchenOrderTicket: false,
+    tableManagement: false,
+    wholesaleTierPricing: false,
+    bulkCartonMath: false,
+    attarVolumeUnits: false,
+    fractionalDispensing: false,
+  },
+  PERFUME: {
+    barcodeScanning: true,
+    looseWeightUnits: true,
+    expiryTracking: false,
+    batchTracking: true,
+    variantMatrix: true,
+    kitchenOrderTicket: false,
+    tableManagement: false,
+    wholesaleTierPricing: false,
+    bulkCartonMath: false,
+    attarVolumeUnits: true,
+    fractionalDispensing: false,
+  },
+  COSMETICS: {
+    barcodeScanning: true,
+    looseWeightUnits: false,
+    expiryTracking: true,
+    batchTracking: true,
+    variantMatrix: true,
+    kitchenOrderTicket: false,
+    tableManagement: false,
+    wholesaleTierPricing: false,
+    bulkCartonMath: false,
+    attarVolumeUnits: false,
+    fractionalDispensing: false,
+  },
+  RESTAURANT_CAFE: {
+    barcodeScanning: false,
+    looseWeightUnits: false,
+    expiryTracking: false,
+    batchTracking: false,
+    variantMatrix: false,
+    kitchenOrderTicket: true,
+    tableManagement: true,
+    wholesaleTierPricing: false,
+    bulkCartonMath: false,
+    attarVolumeUnits: false,
+    fractionalDispensing: false,
+  },
+  PHARMACY: {
+    barcodeScanning: true,
+    looseWeightUnits: false,
+    expiryTracking: true,
+    batchTracking: true,
+    variantMatrix: false,
+    kitchenOrderTicket: false,
+    tableManagement: false,
+    wholesaleTierPricing: false,
+    bulkCartonMath: true,
+    attarVolumeUnits: false,
+    fractionalDispensing: true,
+  },
+  WHOLESALE: {
+    barcodeScanning: true,
+    looseWeightUnits: false,
+    expiryTracking: true,
+    batchTracking: true,
+    variantMatrix: false,
+    kitchenOrderTicket: false,
+    tableManagement: false,
+    wholesaleTierPricing: true,
+    bulkCartonMath: true,
+    attarVolumeUnits: false,
+    fractionalDispensing: false,
+  },
+};
+
 export const getVerticalConfig = (businessType) => {
   const norm = normalizeBusinessType(businessType);
   return VERTICAL_CONFIGS[norm] || VERTICAL_CONFIGS.SUPERMARKET;
+};
+
+/**
+ * Resolves backward-compatible module features for a store user/tenant.
+ * Legacy sessions without user.enabledFeatures safely receive their vertical's default features.
+ */
+export const resolveModuleFeatures = (userOrBusinessType, planLimits = {}) => {
+  const rawType =
+    typeof userOrBusinessType === 'string'
+      ? userOrBusinessType
+      : userOrBusinessType?.businessType;
+  const norm = normalizeBusinessType(rawType);
+  const defaults = MODULE_DEFAULT_FEATURES[norm] || MODULE_DEFAULT_FEATURES.SUPERMARKET;
+  const serverFeatures =
+    typeof userOrBusinessType === 'object' && userOrBusinessType?.enabledFeatures
+      ? userOrBusinessType.enabledFeatures
+      : {};
+
+  return {
+    ...defaults,
+    barcodeScanning:
+      serverFeatures.barcodeScanning !== undefined
+        ? Boolean(serverFeatures.barcodeScanning)
+        : planLimits?.allowBarcodeGen !== false && Boolean(defaults.barcodeScanning),
+    looseWeightUnits:
+      serverFeatures.looseWeightUnits !== undefined
+        ? Boolean(serverFeatures.looseWeightUnits)
+        : planLimits?.allowFractionalUnits !== false && Boolean(defaults.looseWeightUnits),
+    whatsappReceipts:
+      serverFeatures.whatsappReceipts !== undefined
+        ? Boolean(serverFeatures.whatsappReceipts)
+        : planLimits?.allowWhatsApp !== false,
+    ...serverFeatures,
+  };
+};
+
+export const hasModuleFeature = (user, featureKey, planLimits = {}) => {
+  if (!featureKey) return true;
+  const features = resolveModuleFeatures(user, planLimits);
+  return Boolean(features[featureKey]);
 };
 
 export const generateVerticalSku = (businessType) => {

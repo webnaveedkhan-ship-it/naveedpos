@@ -8,6 +8,7 @@ const SubscriptionPayment = require('../models/SubscriptionPayment');
 const bcrypt = require('bcryptjs');
 const memoryStore = require('../config/memoryStore');
 const { SUBSCRIPTION_PLANS, MODULE_PLANS, getPlanLimits } = require('../config/plans');
+const { resolveTenantModuleContext } = require('../config/businessModules');
 const { uploadToCloud } = require('../services/cloudStorageService');
 const { extractPaymentAccounts, loadPlatformSettings } = require('../utils/platformSettingsHelper');
 
@@ -963,6 +964,52 @@ const rejectSubscriptionPayment = async (req, res, next) => {
   }
 };
 
+// @desc    Get active business module configuration & enabled feature flags for current store
+// @route   GET /api/tenants/module-config
+// @access  Private
+const getMyModuleConfig = async (req, res, next) => {
+  try {
+    const tenantId = req.user?.tenantId;
+    if (!tenantId) {
+      return res.status(200).json({
+        success: true,
+        moduleConfig: resolveTenantModuleContext({
+          businessType: req.user?.businessType || 'SUPERMARKET',
+          status: 'active',
+          plan: 'premium',
+        }),
+      });
+    }
+
+    let tenant = null;
+    if (isMemoryMode()) {
+      tenant = (memoryStore.tenants || []).find(
+        (t) => t._id === tenantId || String(t._id) === String(tenantId)
+      );
+    } else {
+      tenant = await Tenant.findById(tenantId);
+    }
+
+    if (!tenant) {
+      return res.status(200).json({
+        success: true,
+        moduleConfig: resolveTenantModuleContext({
+          businessType: req.user?.businessType || 'SUPERMARKET',
+          status: 'trial',
+          plan: 'trial',
+        }),
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      moduleConfig: resolveTenantModuleContext(tenant),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getTenants,
   createTenant,
@@ -972,6 +1019,7 @@ module.exports = {
   deleteTenant,
   getPlatformStats,
   getMyTenantBilling,
+  getMyModuleConfig,
   getOfficialPaymentAccounts,
   submitSubscriptionPayment,
   getSubscriptionPayments,

@@ -98,6 +98,14 @@ const customerKhataSchema = new mongoose.Schema(
       enum: ['active', 'blocked'],
       default: 'active',
     },
+    moduleMetadata: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
+    schemaVersion: {
+      type: Number,
+      default: 1,
+    },
     transactions: [khataTransactionSchema],
   },
   {

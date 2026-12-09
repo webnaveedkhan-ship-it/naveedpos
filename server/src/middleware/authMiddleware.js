@@ -160,6 +160,9 @@ const protect = async (req, res, next) => {
       });
     }
 
+    if (decoded && decoded.demoBusinessType) {
+      req.demoBusinessType = decoded.demoBusinessType;
+    }
     req.user = user;
     next();
   } catch (error) {

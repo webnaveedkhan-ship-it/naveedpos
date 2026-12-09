@@ -9,6 +9,7 @@ const {
   deleteTenant,
   getPlatformStats,
   getMyTenantBilling,
+  getMyModuleConfig,
   getOfficialPaymentAccounts,
   submitSubscriptionPayment,
   getSubscriptionPayments,
@@ -21,8 +22,9 @@ const upload = require('../middleware/uploadMiddleware');
 // ==========================================
 // STORE ADMIN ENDPOINTS (Protected)
 // ==========================================
-// View own store billing, days left, payments
+// View own store billing, days left, payments & active module config
 router.get('/billing', protect, getMyTenantBilling);
+router.get('/module-config', protect, getMyModuleConfig);
 router.get('/payment-accounts', protect, getOfficialPaymentAccounts);
 
 // Submit payment verification proof (TID, receipt URL, base64, or uploaded receipt slip file)

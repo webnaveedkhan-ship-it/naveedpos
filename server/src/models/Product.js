@@ -360,6 +360,14 @@ const productSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    moduleMetadata: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
+    schemaVersion: {
+      type: Number,
+      default: 1,
+    },
     status: {
       type: String,
       enum: ['active', 'archived'],

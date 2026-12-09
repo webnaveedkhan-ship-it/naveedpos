@@ -4,53 +4,11 @@ const Category = require('../models/Category');
 const Tenant = require('../models/Tenant');
 const memoryStore = require('../config/memoryStore');
 const { getPlanLimits } = require('../config/plans');
+const { INDUSTRY_CATEGORIES, normalizeBusinessType } = require('../config/businessModules');
 const { uploadToCloud } = require('../services/cloudStorageService');
 const { getDummyProducts } = require('../config/dummyProducts');
 
 const isMemoryMode = () => Boolean(global.useMemoryStore || !mongoose.connection || mongoose.connection.readyState !== 1);
-
-const INDUSTRY_CATEGORIES = {
-  GENERAL_STORE: ['Grocery & Staples', 'Beverages & Juices', 'Snacks & Biscuits', 'Dairy & Bakery', 'Household & Detergents', 'Spices & Condiments', 'Frozen & Fresh'],
-  SUPERMARKET: ['Grocery & Staples', 'Beverages & Juices', 'Snacks & Biscuits', 'Dairy & Bakery', 'Household & Detergents', 'Spices & Condiments', 'Frozen & Fresh'],
-  FOOTWEAR: ['Men Shoes', 'Ladies Footwear', 'Kids Shoes', 'Sneakers & Joggers', 'Peshawari Chappal & Sandals', 'Slippers', 'Socks & Care'],
-  GARMENTS: ['Shirts', 'T-Shirts', 'Trousers & Jeans', 'Shalwar Kameez', 'Abayas & Shawls', 'Kids Wear', 'Winter & Jackets', 'Accessories'],
-  PERFUME: ['Attar / Concentrated Oil', 'Eau de Parfum (EDP)', 'Body Mist / Deo', 'Oud & Bakhoor', 'Gift Sets', 'Bottles & Roll-ons'],
-  COSMETICS: [
-    'Makeup',
-    'Skincare & Creams',
-    'Soaps & Body Wash',
-    'Hair Care & Shampoos',
-    'Perfumes & Body Sprays',
-    'Nail & Eye Cosmetics',
-    'Packs, Cards & Kits',
-    'General Cosmetics',
-  ],
-  RESTAURANT_CAFE: [
-    'BBQ & Karahi',
-    'Fast Food & Burgers',
-    'Rice & Biryani',
-    'Drinks & Shakes',
-    'Tea & Coffee',
-    'Desserts',
-    'Deals',
-  ],
-  PHARMACY: [
-    'Tablets & Capsules',
-    'Syrups & Drops',
-    'Injections & Vials',
-    'Creams & Ointments',
-    'Sachets & Powders',
-    'Surgical & First Aid',
-    'Baby Care & Nutrition',
-  ],
-  WHOLESALE: [
-    'Bulk Grocery',
-    'Beverages & Cartons',
-    'FMCG & Cosmetics Bulk',
-    'Garments & Textile Bundles',
-    'General Wholesale',
-  ],
-};
 
 const parseJsonArrayField = (raw) => {
   if (!raw) return [];
@@ -64,18 +22,6 @@ const parseJsonArrayField = (raw) => {
     }
   }
   return [];
-};
-
-const normalizeBusinessType = (rawType) => {
-  const type = (rawType || '').toString().trim().toUpperCase();
-  if (type === 'FOOTWEAR' || type === 'SHOES') return 'FOOTWEAR';
-  if (type === 'GARMENTS' || type === 'CLOTHING' || type === 'APPAREL') return 'GARMENTS';
-  if (type === 'PERFUME' || type === 'FRAGRANCE' || type === 'ATTAR') return 'PERFUME';
-  if (type === 'COSMETICS' || type === 'BEAUTY' || type === 'MAKEUP') return 'COSMETICS';
-  if (type === 'RESTAURANT_CAFE' || type === 'RESTAURANT' || type === 'CAFE' || type === 'FOOD' || type === 'FAST_FOOD') return 'RESTAURANT_CAFE';
-  if (type === 'PHARMACY' || type === 'MEDICAL' || type === 'MEDICINE' || type === 'CHEMIST') return 'PHARMACY';
-  if (type === 'WHOLESALE' || type === 'DISTRIBUTION' || type === 'BULK' || type === 'B2B') return 'WHOLESALE';
-  return 'GENERAL_STORE';
 };
 
 const getProducts = async (req, res, next) => {
@@ -498,6 +444,11 @@ const createProduct = async (req, res, next) => {
         stripPrice: req.body.stripPrice !== undefined ? Number(req.body.stripPrice) : 0,
         loosePrice: req.body.loosePrice !== undefined ? Number(req.body.loosePrice) : 0,
         maxDiscountPercent: Number(req.body.maxDiscountPercent) || 0,
+        moduleMetadata:
+          req.body.moduleMetadata && typeof req.body.moduleMetadata === 'object'
+            ? req.body.moduleMetadata
+            : {},
+        schemaVersion: 1,
         status: 'active',
         createdAt: new Date(),
       };
@@ -583,6 +534,11 @@ const createProduct = async (req, res, next) => {
       stripPrice: req.body.stripPrice !== undefined ? Number(req.body.stripPrice) : 0,
       loosePrice: req.body.loosePrice !== undefined ? Number(req.body.loosePrice) : 0,
       maxDiscountPercent: Number(req.body.maxDiscountPercent) || 0,
+      moduleMetadata:
+        req.body.moduleMetadata && typeof req.body.moduleMetadata === 'object'
+          ? req.body.moduleMetadata
+          : {},
+      schemaVersion: 1,
     });
 
     res.status(201).json({ success: true, message: 'Product created successfully', product });
