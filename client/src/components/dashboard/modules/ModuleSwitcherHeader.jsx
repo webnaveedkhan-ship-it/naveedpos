@@ -4,99 +4,33 @@ import { Check } from 'lucide-react';
 
 export const ALL_BUSINESS_MODULES = [
   {
-    id: 'FOOTWEAR',
-    label: 'Footwear & Shoes',
-    urdu: 'جوتے اور چپل',
-    icon: '👟',
-    badge: 'Sizes 6-11',
-    color: 'from-emerald-500 to-emerald-600',
-    border: 'border-emerald-500',
-    text: 'text-emerald-700 dark:text-emerald-400',
-    bg: 'bg-emerald-500/10 dark:bg-emerald-950/40',
-  },
-  {
-    id: 'GARMENTS',
-    label: 'Garments & Boutique',
-    urdu: 'کپڑے اور بوتیک',
-    icon: '👗',
-    badge: 'Sizes S-XXL',
-    color: 'from-blue-500 to-blue-600',
-    border: 'border-blue-500',
-    text: 'text-blue-700 dark:text-blue-400',
-    bg: 'bg-blue-500/10 dark:bg-blue-950/40',
-  },
-  {
     id: 'SUPERMARKET',
-    label: 'Supermarket & Kiryana',
-    urdu: 'سپر مارکیٹ و کریانہ',
+    label: 'Supermarket & Cash & Carry',
+    urdu: 'سپر مارکیٹ و کیش اینڈ کیری',
     icon: '🛒',
-    badge: 'FMCG / Loose KG',
+    badge: 'FMCG / Barcode',
     color: 'from-teal-500 to-emerald-600',
     border: 'border-teal-500',
     text: 'text-teal-700 dark:text-teal-400',
     bg: 'bg-teal-500/10 dark:bg-teal-950/40',
   },
   {
-    id: 'PERFUME',
-    label: 'Perfumery & Attar',
-    urdu: 'عطر اور پرفیوم',
-    icon: '🧪',
-    badge: 'ML & Tolas',
-    color: 'from-purple-500 to-pink-600',
-    border: 'border-purple-500',
-    text: 'text-purple-700 dark:text-purple-400',
-    bg: 'bg-purple-500/10 dark:bg-purple-950/40',
-  },
-  {
-    id: 'COSMETICS',
-    label: 'Cosmetics & Beauty',
-    urdu: 'میک اپ اور بیوٹی',
-    icon: '💄',
-    badge: 'Shades & Batches',
-    color: 'from-pink-500 to-rose-600',
-    border: 'border-pink-500',
-    text: 'text-pink-700 dark:text-pink-400',
-    bg: 'bg-pink-500/10 dark:bg-pink-950/40',
-  },
-  {
-    id: 'RESTAURANT_CAFE',
-    label: 'Restaurant & Cafe',
-    urdu: 'ریسٹورنٹ اور کیفے',
-    icon: '🍽️',
-    badge: 'KOT & Tables',
-    color: 'from-orange-500 to-red-600',
-    border: 'border-orange-500',
-    text: 'text-orange-700 dark:text-orange-400',
-    bg: 'bg-orange-500/10 dark:bg-orange-950/40',
-  },
-  {
-    id: 'PHARMACY',
-    label: 'Pharmacy & Medical',
-    urdu: 'فارمیسی و میڈیکل',
-    icon: '💊',
-    badge: 'Rx & Salts',
-    color: 'from-cyan-500 to-blue-600',
-    border: 'border-cyan-500',
-    text: 'text-cyan-700 dark:text-cyan-400',
-    bg: 'bg-cyan-500/10 dark:bg-cyan-950/40',
-  },
-  {
-    id: 'WHOLESALE',
-    label: 'Wholesale & B2B',
-    urdu: 'ہول سیل و ڈسٹری بیوشن',
-    icon: '📦',
-    badge: 'Cartons & Bilties',
-    color: 'from-amber-600 to-orange-700',
-    border: 'border-amber-600',
-    text: 'text-amber-800 dark:text-amber-400',
-    bg: 'bg-amber-600/10 dark:bg-amber-950/40',
+    id: 'GENERAL_STORE',
+    label: 'Grocery & Kiryana Store',
+    urdu: 'کریانہ و جنرل اسٹور',
+    icon: '🏬',
+    badge: 'Loose KG / Khata',
+    color: 'from-emerald-500 to-green-600',
+    border: 'border-emerald-500',
+    text: 'text-emerald-700 dark:text-emerald-400',
+    bg: 'bg-emerald-500/10 dark:bg-emerald-950/40',
   },
 ];
 
 const ModuleSwitcherHeader = ({ currentModule, onSelectModule }) => {
   const { businessType, switchBusinessType } = useAuth();
-  const rawId = (currentModule || businessType || localStorage.getItem('naveedpos_business_type') || 'FOOTWEAR').toUpperCase();
-  const activeId = rawId === 'GENERAL_STORE' ? 'SUPERMARKET' : rawId;
+  const rawId = (currentModule || businessType || localStorage.getItem('naveedpos_business_type') || 'SUPERMARKET').toUpperCase();
+  const activeId = rawId === 'GENERAL_STORE' ? 'GENERAL_STORE' : 'SUPERMARKET';
 
   const handleSelect = (modId) => {
     if (onSelectModule) {
@@ -120,7 +54,7 @@ const ModuleSwitcherHeader = ({ currentModule, onSelectModule }) => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="flex items-center space-x-2 flex-wrap">
           <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Active Store Business Module:
+            Active Store Workflow:
           </span>
           <span className={`text-xs font-black px-2.5 py-0.5 rounded-full ${activeModObj.bg} ${activeModObj.text} border border-current flex items-center gap-1.5`}>
             <span>{activeModObj.icon}</span>
@@ -130,12 +64,12 @@ const ModuleSwitcherHeader = ({ currentModule, onSelectModule }) => {
         </div>
 
         <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium hidden sm:inline">
-          Switch to preview any of the 8 business workflows instantly:
+          Switch between Supermart &amp; Grocery retail workflows:
         </span>
       </div>
 
-      {/* 8 Segmented Interactive Module Switcher Pills */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+      {/* Retail, Grocery & Supermart Module Switcher Pills */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {ALL_BUSINESS_MODULES.map((mod) => {
           const isActive = activeId === mod.id;
           return (

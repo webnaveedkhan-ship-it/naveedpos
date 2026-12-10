@@ -36,137 +36,57 @@ const LandingDashboardPage = () => {
   const navigate = useNavigate();
   const { login, isAuthenticated, isSuperAdmin, isImpersonating } = useAuth();
   const [isDemoLoading, setIsDemoLoading] = useState(false);
-  const [activeDemoModule, setActiveDemoModule] = useState('FOOTWEAR');
-  const [pricingModule, setPricingModule] = useState('FOOTWEAR');
+  const [activeDemoModule, setActiveDemoModule] = useState('GENERAL_STORE');
+  const [pricingModule, setPricingModule] = useState('GENERAL_STORE');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const INDUSTRY_PLANS = {
-    FOOTWEAR: {
-      id: 'FOOTWEAR',
-      title: 'Footwear & Shoes',
-      urdu: 'جوتے اور چپل اسٹور',
-      price: 'Rs. 3,500',
-      period: '/ month',
-      desc: 'Optimized for shoe stores, footwear retail chains, and Peshawari chappal makers.',
-      features: [
-        'Single / Multi-Counter Footwear POS',
-        'Size-Run Matrix (Sizes 6 through 11)',
-        'Broken Size Run & Restock Alerts',
-        'Customer Khata Ledger with WhatsApp Reminder',
-        'Thermal Pair & Box Barcode Label Printing',
-        'Size Exchange & Defective Return Tracking',
-      ],
-    },
-    GARMENTS: {
-      id: 'GARMENTS',
-      title: 'Garments & Boutique',
-      urdu: 'کپڑے اور ملبوسات بوتیک',
-      price: 'Rs. 3,500',
-      period: '/ month',
-      desc: 'Engineered for apparel shops, fashion boutiques, and cloth merchants.',
-      features: [
-        'High-Speed Counter Billing & Discounts',
-        'Size & Color Matrix (S, M, L, XL, XXL)',
-        'Customer Alteration & Tailoring Tracking',
-        'Seasonal Lawn Collection & Dead Stock Insights',
-        'WhatsApp Invoices & Udhar Payment Slips',
-        'Daily Cashier Sales Reconciliation',
-      ],
-    },
     GENERAL_STORE: {
       id: 'GENERAL_STORE',
       title: 'Super Mart & Kiryana',
       urdu: 'کریانہ اور سپر مارٹ',
-      price: 'Rs. 4,500',
-      period: '/ month',
-      desc: 'Built for high-volume grocery marts, Kiryana general stores, and cash & carry.',
-      features: [
-        'Laser Barcode Scanner Instant Checkout',
-        'Loose-Item KG & Fractional Gram Billing',
-        'Multi-Cashier Counters with Role Permissions',
-        'Daily Drawer Cash Hisaab (Pakistani Banknotes)',
-        'Urdu 80mm Thermal Receipt Printing',
-        'Smart Customer Khata with Debt Limits',
-      ],
-    },
-    PERFUME: {
-      id: 'PERFUME',
-      title: 'Perfumery & Attar',
-      urdu: 'عطر اور پرفیوم ہاؤس',
       price: 'Rs. 3,500',
       period: '/ month',
-      desc: 'Designed for fragrance boutiques, attar houses, and perfume oil blenders.',
+      desc: 'Built for neighborhood Kiryana stores, grocery shops, and daily retail counters.',
       features: [
-        'Bottles, Tester Vials & Spray Billing',
-        'Fractional Milliliter (ML) & Tola Measuring',
-        'Tester Bottle Depletion Audit',
-        'Custom Oil-to-Alcohol Blend Formulations',
-        'WhatsApp Digital Receipt & Khata',
-        'Top Fragrance Family Revenue Reports',
+        'Fast USB & Camera Barcode Checkout',
+        'Loose-Item KG & Fractional Gram Billing',
+        '80mm Urdu Thermal Receipt Printing',
+        'Real-Time Stock & Low-Stock Alerts',
+        'Smart Customer Khata with Credit Limits',
+        'Day-End Banknote Drawer Audit (Sham Ka Hisaab)',
       ],
     },
-    COSMETICS: {
-      id: 'COSMETICS',
-      title: 'Cosmetics & Beauty',
-      urdu: 'کاسمیٹکس اور بیوٹی مارٹ',
-      price: 'Rs. 3,400',
+    SUPERMARKET: {
+      id: 'SUPERMARKET',
+      title: 'Supermarket & Cash & Carry',
+      urdu: 'سپر مارکیٹ اور کیش اینڈ کیری',
+      price: 'Rs. 4,500',
       period: '/ month',
-      desc: 'Engineered for cosmetics stores, skincare retailers, and beauty counters.',
+      desc: 'Built for high-volume supermarkets, departmental marts, and multi-counter retail.',
       features: [
-        'Shade, Tone & Swatch Matrix (115, 120, Red 205)',
-        'Volume / ML & Tester Item Tracking',
-        'Universal Sales Return & Shade Exchange',
-        'Batch Number & Expiry Date Alert Warning',
-        'WhatsApp Beauty Receipt & Khata Ledger',
-        'Brand Category & Cosmetic Profit Reports',
+        'Multi-Cashier Sub-Second Barcode Billing',
+        'Carton-to-Piece Auto Unboxing & Shelf Stock',
+        '30-Day FMCG Expiry Watchdog Alerts',
+        '80mm Urdu Thermal Receipts & WhatsApp Slips',
+        'Customer Khata Ledger & Wasooli Reminders',
+        'Daily Net Profit & Supplier Purchase Tracking',
       ],
     },
-    RESTAURANT_CAFE: {
-      id: 'RESTAURANT_CAFE',
-      title: 'Restaurant & Cafe',
-      urdu: 'ریسٹورنٹ، کیفے اور فاسٹ فوڈ',
-      price: 'Rs. 4,200',
+    RETAIL: {
+      id: 'GENERAL_STORE',
+      title: 'General Retail Mart',
+      urdu: 'جنرل ریٹیل اسٹور',
+      price: 'Rs. 3,500',
       period: '/ month',
-      desc: 'Engineered for dine-in family restaurants, cafes, tea kiosks, and fast food joints.',
+      desc: 'Complete retail billing, barcode label printing, inventory control, and digital Khata.',
       features: [
-        'Dine-In, Takeaway & Delivery 1-Tap Switching',
-        'Table Management & Fast Token Print',
-        'Kitchen Order Tickets (KOT) & Prep Notes',
-        'Portion Modifiers (+Extra Cheese, +Dip, Spicy)',
-        'Cash, Card, JazzCash & Khata Udhar Support',
-        '80mm Thermal Receipt with Table/Token #',
-      ],
-    },
-    PHARMACY: {
-      id: 'PHARMACY',
-      title: 'Pharmacy & Medical Store',
-      urdu: 'فارمیسی اور میڈیکل اسٹور',
-      price: 'Rs. 4,800',
-      period: '/ month',
-      desc: 'Engineered for retail pharmacies, medical stores, dispensaries, and health clinics.',
-      features: [
-        'Generic Formula & Strength Search Engine',
-        'Batch Number Tracking & Thermal Expiry Date Print',
-        '30-Day Near-Expiry Automatic Warning Alert',
-        'Box, Strip & Loose Tablet Fraction Billing',
-        'Universal Medicine Sales Return & Batch Restock',
-        'Patient Khata Ledger & 1-Click WhatsApp Bills',
-      ],
-    },
-    WHOLESALE: {
-      id: 'WHOLESALE',
-      title: 'Wholesale & FMCG Distribution',
-      urdu: 'تھوک اور ڈسٹری بیوشن',
-      price: 'Rs. 5,500',
-      period: '/ month',
-      desc: 'Engineered for FMCG agencies, food distributors, bulk traders, and carton dispatchers.',
-      features: [
-        'Carton, Pack & Piece Dynamic Math & Auto Unboxing',
-        '1-Click Toggle: Wholesale Party Rate vs Retail Rate',
-        'B2B Party Khata with Previous Balance on Bill',
-        'Bilty #, Goods Transport & Gate Pass Tracker',
-        'Area & Route-Wise Customer Ledger Filter',
-        'Full Carton/Piece Sales Return & Stock Restore',
+        'Custom Barcode Label Generation & Scanning',
+        'Instant POS Counter Billing (F2 / F4 Shortcuts)',
+        'Urdu & English 80mm Thermal Receipt Printing',
+        'Stock Velocity, Sales Returns & Audit Logs',
+        'Customer Khata Udhar & WhatsApp Receipts',
+        'Offline-Resilient Billing Sync',
       ],
     },
   };
@@ -180,33 +100,15 @@ const LandingDashboardPage = () => {
     }
   };
 
-  // 1-Click Instant Demo Experience with specialized business module
-  const handleLaunchDemo = async (moduleType = null) => {
+  // 1-Click Instant Demo Experience for Retail, Grocery & Supermart
+  const handleLaunchDemo = async () => {
     try {
       setIsDemoLoading(true);
-      const modToUse = moduleType || activeDemoModule || 'GENERAL_STORE';
       localStorage.removeItem('impersonatingFrom');
-      localStorage.setItem('naveedpos_business_type', modToUse);
-      if (modToUse === 'FOOTWEAR') {
-        await login('khan@naveedpos.com', 'admin123', 'FOOTWEAR');
-      } else if (modToUse === 'GARMENTS') {
-        await login('metro@naveedpos.com', 'admin123', 'GARMENTS');
-      } else if (modToUse === 'PERFUME') {
-        await login('trial@naveedpos.com', 'admin123', 'PERFUME');
-      } else if (modToUse === 'COSMETICS') {
-        await login('cosmetics@naveedpos.com', 'admin123', 'COSMETICS');
-      } else if (modToUse === 'RESTAURANT_CAFE') {
-        await login('cafe@naveedpos.com', 'admin123', 'RESTAURANT_CAFE');
-      } else if (modToUse === 'PHARMACY') {
-        await login('pharmacy@naveedpos.com', 'admin123', 'PHARMACY');
-      } else if (modToUse === 'WHOLESALE') {
-        await login('wholesale@naveedpos.com', 'admin123', 'WHOLESALE');
-      } else {
-        await login('admin@naveedpos.com', 'admin123', 'GENERAL_STORE');
-      }
+      localStorage.setItem('naveedpos_business_type', 'SUPERMARKET');
+      await login('admin@naveedpos.com', 'admin123', 'SUPERMARKET');
       navigate('/dashboard');
     } catch {
-      // Fallback navigate to login
       navigate('/login');
     } finally {
       setIsDemoLoading(false);
@@ -259,98 +161,36 @@ const LandingDashboardPage = () => {
               <div className="absolute top-full -left-4 w-72 pt-2 hidden group-hover:block hover:block z-50 animate-in fade-in-50 zoom-in-95 duration-150">
                 <div className="p-2.5 bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 space-y-1">
                   <div className="px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                    Retail Industry Solutions
+                    Retail &amp; Supermart Solutions
                   </div>
-                  <Link
-                    to="/solutions/footwear"
-                    className="flex items-center space-x-2.5 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                  >
-                    <span className="text-xl">👟</span>
-                    <div>
-                      <span className="text-xs font-bold text-slate-900 dark:text-white block">Footwear &amp; Shoe Mart</span>
-                      <span className="text-[10px] text-slate-500 block">Sizes 6-11 run &amp; pair tracking</span>
-                    </div>
-                  </Link>
-                  <Link
-                    to="/solutions/garments"
-                    className="flex items-center space-x-2.5 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                  >
-                    <span className="text-xl">👕</span>
-                    <div>
-                      <span className="text-xs font-bold text-slate-900 dark:text-white block">Garments &amp; Boutique</span>
-                      <span className="text-[10px] text-slate-500 block">Sizes S-XXL &amp; alteration notes</span>
-                    </div>
-                  </Link>
                   <Link
                     to="/solutions/supermart"
                     className="flex items-center space-x-2.5 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                   >
                     <span className="text-xl">🛒</span>
                     <div>
-                      <span className="text-xs font-bold text-slate-900 dark:text-white block">Supermart &amp; Kiryana</span>
-                      <span className="text-[10px] text-slate-500 block">Laser barcode &amp; loose scales</span>
+                      <span className="text-xs font-bold text-slate-900 dark:text-white block">Supermart &amp; Cash &amp; Carry</span>
+                      <span className="text-[10px] text-slate-500 block">Barcode billing, loose KG &amp; expiry</span>
                     </div>
                   </Link>
                   <Link
-                    to="/solutions/perfume"
+                    to="/solutions/grocery"
                     className="flex items-center space-x-2.5 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                   >
-                    <span className="text-xl">🧪</span>
+                    <span className="text-xl">🏬</span>
                     <div>
-                      <span className="text-xs font-bold text-slate-900 dark:text-white block">Perfumery &amp; Attar</span>
-                      <span className="text-[10px] text-slate-500 block">ML &amp; Tolas &amp; oil formulas</span>
+                      <span className="text-xs font-bold text-slate-900 dark:text-white block">Grocery &amp; Kiryana Store</span>
+                      <span className="text-[10px] text-slate-500 block">Smart Khata Udhar &amp; 80mm thermal receipts</span>
                     </div>
                   </Link>
                   <Link
-                    to="/solutions/cosmetics"
-                    className="flex items-center space-x-2.5 p-2 rounded-xl bg-pink-500/10 hover:bg-pink-500/20 text-pink-700 dark:text-pink-300 transition"
+                    to="/solutions/retail"
+                    className="flex items-center space-x-2.5 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                   >
-                    <span className="text-xl">💄</span>
+                    <span className="text-xl">🏪</span>
                     <div>
-                      <span className="text-xs font-bold text-pink-900 dark:text-pink-200 block flex items-center gap-1.5">
-                        <span>Cosmetics &amp; Beauty POS</span>
-                        <span className="px-1.5 py-0.5 rounded text-[9px] bg-pink-500 text-white font-extrabold uppercase">New</span>
-                      </span>
-                      <span className="text-[10px] text-pink-600 dark:text-pink-400 block">Shade matrix &amp; universal return</span>
-                    </div>
-                  </Link>
-                  <Link
-                    to="/solutions/restaurant"
-                    className="flex items-center space-x-2.5 p-2 rounded-xl bg-orange-500/10 hover:bg-orange-500/20 text-orange-700 dark:text-orange-300 transition"
-                  >
-                    <span className="text-xl">🍔</span>
-                    <div>
-                      <span className="text-xs font-bold text-orange-900 dark:text-orange-200 block flex items-center gap-1.5">
-                        <span>Restaurant &amp; Cafe POS</span>
-                        <span className="px-1.5 py-0.5 rounded text-[9px] bg-orange-500 text-white font-extrabold uppercase">New</span>
-                      </span>
-                      <span className="text-[10px] text-orange-600 dark:text-orange-400 block">Dine-in, takeaway &amp; KOT</span>
-                    </div>
-                  </Link>
-                  <Link
-                    to="/solutions/pharmacy"
-                    className="flex items-center space-x-2.5 p-2 rounded-xl bg-teal-500/10 hover:bg-teal-500/20 text-teal-700 dark:text-teal-300 transition"
-                  >
-                    <span className="text-xl">💊</span>
-                    <div>
-                      <span className="text-xs font-bold text-teal-900 dark:text-teal-200 block flex items-center gap-1.5">
-                        <span>Pharmacy &amp; Medical POS</span>
-                        <span className="px-1.5 py-0.5 rounded text-[9px] bg-teal-500 text-white font-extrabold uppercase">New</span>
-                      </span>
-                      <span className="text-[10px] text-teal-600 dark:text-teal-400 block">Formula, batch &amp; expiry alerts</span>
-                    </div>
-                  </Link>
-                  <Link
-                    to="/solutions/wholesale"
-                    className="flex items-center space-x-2.5 p-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 transition"
-                  >
-                    <span className="text-xl">📦</span>
-                    <div>
-                      <span className="text-xs font-bold text-amber-900 dark:text-amber-200 block flex items-center gap-1.5">
-                        <span>Wholesale &amp; Distribution POS</span>
-                        <span className="px-1.5 py-0.5 rounded text-[9px] bg-amber-500 text-white font-extrabold uppercase">New</span>
-                      </span>
-                      <span className="text-[10px] text-amber-600 dark:text-amber-400 block">Cartons, dual rates &amp; Bilty</span>
+                      <span className="text-xs font-bold text-slate-900 dark:text-white block">General Retail Mart</span>
+                      <span className="text-[10px] text-slate-500 block">Stock control, barcode labels &amp; cash audit</span>
                     </div>
                   </Link>
                 </div>
@@ -453,72 +293,32 @@ const LandingDashboardPage = () => {
 
             <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
               <div className="px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                Industry Solutions
+                Retail &amp; Supermart Solutions
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                <Link
-                  to="/solutions/footwear"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center space-x-2 px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
-                >
-                  <span>👟</span>
-                  <span>Footwear &amp; Shoe Mart</span>
-                </Link>
-                <Link
-                  to="/solutions/garments"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center space-x-2 px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
-                >
-                  <span>👕</span>
-                  <span>Garments &amp; Boutique</span>
-                </Link>
+              <div className="grid grid-cols-1 gap-1.5">
                 <Link
                   to="/solutions/supermart"
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-center space-x-2 px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
                 >
                   <span>🛒</span>
-                  <span>Supermart &amp; Kiryana</span>
+                  <span>Supermart &amp; Cash &amp; Carry</span>
                 </Link>
                 <Link
-                  to="/solutions/perfume"
+                  to="/solutions/grocery"
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-center space-x-2 px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
                 >
-                  <span>🧪</span>
-                  <span>Perfumery &amp; Attar</span>
+                  <span>🏬</span>
+                  <span>Grocery &amp; Kiryana Store</span>
                 </Link>
                 <Link
-                  to="/solutions/cosmetics"
+                  to="/solutions/retail"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center space-x-2 px-3 py-2 text-xs font-bold text-pink-700 dark:text-pink-300 bg-pink-500/10 hover:bg-pink-500/20 rounded-xl"
+                  className="flex items-center space-x-2 px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
                 >
-                  <span>💄</span>
-                  <span>Cosmetics &amp; Beauty (New)</span>
-                </Link>
-                <Link
-                  to="/solutions/restaurant"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center space-x-2 px-3 py-2 text-xs font-bold text-orange-700 dark:text-orange-300 bg-orange-500/10 hover:bg-orange-500/20 rounded-xl"
-                >
-                  <span>🍔</span>
-                  <span>Restaurant &amp; Cafe (New)</span>
-                </Link>
-                <Link
-                  to="/solutions/pharmacy"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center space-x-2 px-3 py-2 text-xs font-bold text-teal-700 dark:text-teal-300 bg-teal-500/10 hover:bg-teal-500/20 rounded-xl"
-                >
-                  <span>💊</span>
-                  <span>Pharmacy &amp; Medical Store (New)</span>
-                </Link>
-                <Link
-                  to="/solutions/wholesale"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center space-x-2 px-3 py-2 text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 rounded-xl"
-                >
-                  <span>📦</span>
-                  <span>Wholesale &amp; Distribution (New)</span>
+                  <span>🏪</span>
+                  <span>General Retail Mart</span>
                 </Link>
               </div>
             </div>
@@ -575,11 +375,11 @@ const LandingDashboardPage = () => {
 
           {/* Main Title */}
           <h1 className="text-2xl sm:text-5xl lg:text-6xl font-black text-slate-900 dark:text-white tracking-tight max-w-4xl mx-auto leading-[1.15]">
-            Modern Pakistani Retail{' '}
+            Modern Pakistani Retail, Grocery &amp; Supermart{' '}
             <span className="bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-500 bg-clip-text text-transparent">
               POS &amp; Smart Khata
             </span>{' '}
-            Cloud Software
+            Software
           </h1>
 
           {/* Urdu Tagline */}
@@ -587,11 +387,11 @@ const LandingDashboardPage = () => {
             dir="rtl"
             className="text-sm sm:text-xl font-bold text-emerald-700 dark:text-emerald-400 max-w-2xl mx-auto font-sans leading-relaxed"
           >
-            کاغذی کھاتہ، مسنگ اسٹاک اور مینوئل بلنگ کو خیرباد کہیں — کمپیوٹر، لیپ ٹاپ اور موبائل پر فوری چالو کریں
+            کاغذی کھاتہ، مسنگ اسٹاک اور مینوئل بلنگ کو خیرباد کہیں — سپر مارٹ، کریانہ اور ریٹیل اسٹور پر فوری چالو کریں
           </p>
 
           <p className="text-xs sm:text-base text-slate-600 dark:text-slate-300 max-w-2xl mx-auto leading-relaxed">
-            Engineered exclusively for Pakistani footwear boutiques, garments marts, pharmacies, restaurants, wholesale distributors, and general stores. Includes 80mm Urdu thermal invoices, WhatsApp receipts, and day-end cash drawer balancing.
+            Engineered exclusively for Pakistani grocery shops, Kiryana general stores, cash &amp; carry marts, and retail counters. Includes fast barcode billing, 80mm Urdu thermal receipts, real-time inventory &amp; expiry control, WhatsApp bills, and customer Khata.
           </p>
 
           {/* Dual Action Buttons: [ Start Free Trial ] & [ Store Login ] & [ Live Demo ] */}
@@ -637,7 +437,7 @@ const LandingDashboardPage = () => {
             </span>
             <span className="flex items-center justify-center gap-1.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-500 flex-shrink-0" />
-              8 Specialized Business Modules
+              Fast Barcode &amp; Stock Control
             </span>
             <span className="flex items-center justify-center gap-1.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-500 flex-shrink-0" />
@@ -699,31 +499,26 @@ const LandingDashboardPage = () => {
       </section>
 
       {/* ------------------------------------------------------------- */}
-      {/* 3. MULTI-INDUSTRY SOLUTIONS & LIVE DEMO SHOWCASE             */}
+      {/* 3. RETAIL, GROCERY & SUPERMART LIVE DEMO SHOWCASE             */}
       {/* ------------------------------------------------------------- */}
       <section id="solutions" className="scroll-mt-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-12 sm:pb-16">
         <div className="rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/80 shadow-2xl p-4 sm:p-8 backdrop-blur-xl space-y-5 sm:space-y-6">
-          {/* Business Module Interactive Switcher Tabs on Landing Showcase */}
+          {/* Focused Retail / Grocery / Supermart Showcase Tabs */}
           <div className="space-y-2 pb-1">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
               <span className="font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Explore Dedicated Dashboard for Your Business Type:
+                Explore Dedicated POS Dashboard for Retail, Grocery &amp; Supermarts:
               </span>
               <span className="text-emerald-600 dark:text-emerald-400 font-bold">
-                100% Specialized Layout, Metrics &amp; Workflows
+                100% Built for Grocery, Kiryana &amp; Supermart Counters
               </span>
             </div>
 
-            <div className="flex overflow-x-auto no-scrollbar snap-x snap-mandatory sm:grid sm:grid-cols-2 lg:grid-cols-4 gap-2 pb-2 sm:pb-0 -mx-1 sm:mx-0 px-1 sm:px-0">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {[
-                { id: 'FOOTWEAR', label: 'Footwear Mart', icon: '👟', urdu: 'جوتے اور چپل', badge: 'Sizes 6-11' },
-                { id: 'GARMENTS', label: 'Garments & Boutique', icon: '👕', urdu: 'کپڑے اور ملبوسات', badge: 'Sizes S-XXL' },
-                { id: 'GENERAL_STORE', label: 'Supermart & Kiryana', icon: '🛒', urdu: 'کریانہ اور جنرل اسٹور', badge: 'FMCG / Loose KG' },
-                { id: 'PERFUME', label: 'Perfumery & Attar', icon: '🧪', urdu: 'عطر اور پرفیوم', badge: 'ML & Tolas' },
-                { id: 'COSMETICS', label: 'Cosmetics & Beauty', icon: '💄', urdu: 'کاسمیٹکس اور بیوٹی', badge: 'Shades & Vol' },
-                { id: 'RESTAURANT_CAFE', label: 'Restaurant & Cafe', icon: '🍔', urdu: 'ریسٹورنٹ اور کیفے', badge: 'Dine-In/KOT' },
-                { id: 'PHARMACY', label: 'Pharmacy & Medical', icon: '💊', urdu: 'فارمیسی اور ادویات', badge: 'Formula/Batch' },
-                { id: 'WHOLESALE', label: 'Wholesale & B2B', icon: '📦', urdu: 'تھوک اور ڈسٹری بیوشن', badge: 'Carton/Bilty' },
+                { id: 'GENERAL_STORE', label: 'Grocery & Kiryana Store', icon: '🏬', urdu: 'کریانہ اور جنرل اسٹور' },
+                { id: 'SUPERMARKET', label: 'Supermart & Cash & Carry', icon: '🛒', urdu: 'سپر مارکیٹ و کیش اینڈ کیری' },
+                { id: 'RETAIL', label: 'General Retail Shop', icon: '🏪', urdu: 'جنرل ریٹیل شاپ' },
               ].map((m) => {
                 const isSel = activeDemoModule === m.id;
                 return (
@@ -731,7 +526,7 @@ const LandingDashboardPage = () => {
                     key={m.id}
                     type="button"
                     onClick={() => setActiveDemoModule(m.id)}
-                    className={`p-3 rounded-2xl border text-left transition-all active:scale-[0.98] flex-shrink-0 snap-start min-w-[165px] sm:min-w-0 ${
+                    className={`p-3 rounded-2xl border text-left transition-all active:scale-[0.98] ${
                       isSel
                         ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 border-emerald-500 shadow-md ring-2 ring-emerald-500/30'
                         : 'bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-700/80 text-slate-700 dark:text-slate-300'
@@ -759,25 +554,25 @@ const LandingDashboardPage = () => {
                 <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-emerald-500" />
               </div>
               <span className="text-[11px] sm:text-xs font-mono font-bold text-slate-400 truncate">
-                NaveedPOS • {activeDemoModule === 'FOOTWEAR' ? 'Footwear Mart (Peshawari & Leather Shoes)' : activeDemoModule === 'GARMENTS' ? 'Khaadi Boutique & Garments Mart' : activeDemoModule === 'PERFUME' ? 'Al-Haramain Attar & Fragrance House' : activeDemoModule === 'COSMETICS' ? 'Glamour Cosmetics & Beauty Studio' : activeDemoModule === 'RESTAURANT_CAFE' ? 'Lahori Shinwari Karahi & Cafe' : activeDemoModule === 'PHARMACY' ? 'Al-Shifa Pharmacy & Medical Store' : activeDemoModule === 'WHOLESALE' ? 'Madina Wholesale & FMCG Distribution' : 'Supermarket & Cash & Carry'} (Trial Active)
+                NaveedPOS • {INDUSTRY_PLANS[activeDemoModule]?.title || 'Supermart & Kiryana'} (Live Retail View)
               </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                🟢 Live Module Active
+                🟢 Retail POS Active
               </span>
               <Link
-                to={`/free-trial?industry=${activeDemoModule}`}
+                to="/free-trial?industry=GENERAL_STORE"
                 className="w-full sm:w-auto justify-center text-xs font-black px-3 py-2 sm:py-1.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 rounded-lg hover:brightness-105 transition shadow-sm flex items-center space-x-1"
-                title={`Start 14-day free trial for ${INDUSTRY_PLANS[activeDemoModule]?.title || 'this industry'}`}
+                title="Start 14-day free trial for your Grocery, Supermart, or Retail store"
               >
                 <Sparkles className="w-3.5 h-3.5 text-amber-900 flex-shrink-0" />
-                <span className="truncate">Start {INDUSTRY_PLANS[activeDemoModule]?.title || 'Industry'} Trial ➔</span>
+                <span className="truncate">Start 14-Day Retail Trial ➔</span>
               </Link>
               <button
                 type="button"
-                onClick={() => handleLaunchDemo(activeDemoModule)}
+                onClick={() => handleLaunchDemo()}
                 disabled={isDemoLoading}
                 className="w-full sm:w-auto justify-center text-xs font-bold px-3 py-2 sm:py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 transition shadow-sm flex items-center space-x-1"
               >
@@ -786,206 +581,29 @@ const LandingDashboardPage = () => {
             </div>
           </div>
 
-          {/* Module-Tailored 4 KPI Stat Cards */}
-          {activeDemoModule === 'FOOTWEAR' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Pairs Sold Today (جوڑے)</span>
-                <div className="text-2xl font-black text-slate-900 dark:text-white">129 Pairs</div>
-                <div className="text-[11px] font-bold text-emerald-600">Rs. 367,650 Gross</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Core Hot Size (سب سے تیز)</span>
-                <div className="text-2xl font-black text-amber-600">Size 8 &amp; 9</div>
-                <div className="text-[11px] text-slate-500">67% of customer demand</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Broken Size Runs (نامکمل)</span>
-                <div className="text-2xl font-black text-rose-600">3 Models</div>
-                <div className="text-[11px] text-rose-500">Restock core sizes needed</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Pairs in Shelf Stock</span>
-                <div className="text-2xl font-black text-indigo-600">480 Pairs</div>
-                <div className="text-[11px] text-indigo-600 font-bold">Estimated Cost: Rs. 840,000</div>
-              </div>
+          {/* Retail, Grocery & Supermart 4 KPI Stat Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
+              <span className="text-xs text-slate-500 font-bold block">Checkout Invoices (بلز)</span>
+              <div className="text-2xl font-black text-slate-900 dark:text-white">348 Bills</div>
+              <div className="text-[11px] font-bold text-emerald-600">Sub-second barcode scanning</div>
             </div>
-          )}
-
-          {activeDemoModule === 'GARMENTS' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Apparel Pieces Sold</span>
-                <div className="text-2xl font-black text-slate-900 dark:text-white">178 Pieces</div>
-                <div className="text-[11px] font-bold text-emerald-600">Avg Rs. 4,100 per suit</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Dominant Sizes</span>
-                <div className="text-2xl font-black text-emerald-600">Medium &amp; Large</div>
-                <div className="text-[11px] text-slate-500">62% of fashion demand</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Pending Alterations (ٹیلرنگ)</span>
-                <div className="text-2xl font-black text-amber-600">5 Fits</div>
-                <div className="text-[11px] text-amber-600 font-bold">2 ready for customer pickup</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Summer Lawn Collection</span>
-                <div className="text-2xl font-black text-purple-600">Rs. 729,000</div>
-                <div className="text-[11px] text-purple-600 font-bold">33% gross profit margin</div>
-              </div>
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
+              <span className="text-xs text-slate-500 font-bold block">Loose Weight Sales (کلو / گرام)</span>
+              <div className="text-2xl font-black text-cyan-600">420 KG Sold</div>
+              <div className="text-[11px] text-slate-500">Sugar, Basmati Rice, Atta &amp; Daal</div>
             </div>
-          )}
-
-          {activeDemoModule === 'GENERAL_STORE' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Checkout Invoices (بلز)</span>
-                <div className="text-2xl font-black text-slate-900 dark:text-white">348 Bills</div>
-                <div className="text-[11px] font-bold text-emerald-600">Peak: 6:00 PM – 9:00 PM</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Loose Weight Sales (کلو)</span>
-                <div className="text-2xl font-black text-cyan-600">420 KG Sold</div>
-                <div className="text-[11px] text-slate-500">Sugar, Atta &amp; Daal</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Expiry Alert (&lt;30 days)</span>
-                <div className="text-2xl font-black text-rose-600">3 Items</div>
-                <div className="text-[11px] text-rose-500">Dairy &amp; Bread alerts</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Wholesale Cartons</span>
-                <div className="text-2xl font-black text-indigo-600">64 Cartons</div>
-                <div className="text-[11px] text-indigo-600 font-bold">Unboxed for retail shelves</div>
-              </div>
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
+              <span className="text-xs text-slate-500 font-bold block">Expiry Watchdog (&lt;30 days)</span>
+              <div className="text-2xl font-black text-rose-600">3 Items</div>
+              <div className="text-[11px] text-rose-500">Dairy, Beverages &amp; Bakery alerts</div>
             </div>
-          )}
-
-          {activeDemoModule === 'PERFUME' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Volume Dispensed (ملی لیٹر)</span>
-                <div className="text-2xl font-black text-purple-600">1,260 ML</div>
-                <div className="text-[11px] font-bold text-purple-600">Equivalent to 44 Tolas</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Top Fragrance Note</span>
-                <div className="text-2xl font-black text-amber-600">Dehn Al Oud</div>
-                <div className="text-[11px] text-slate-500">36% of daily fragrance sales</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Tester Conversion Ratio</span>
-                <div className="text-2xl font-black text-emerald-600">35.6%</div>
-                <div className="text-[11px] text-slate-500">1 in 3 tester sprays converts</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Custom Blends Mixed</span>
-                <div className="text-2xl font-black text-pink-600">18 Blends</div>
-                <div className="text-[11px] text-pink-600 font-bold">Pure oil formulas bottled</div>
-              </div>
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
+              <span className="text-xs text-slate-500 font-bold block">Shelf &amp; Carton Inventory</span>
+              <div className="text-2xl font-black text-indigo-600">1,420 SKUs</div>
+              <div className="text-[11px] text-indigo-600 font-bold">Auto-unboxing &amp; low-stock alerts</div>
             </div>
-          )}
-
-          {activeDemoModule === 'COSMETICS' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Cosmetic Units Sold</span>
-                <div className="text-2xl font-black text-pink-600">214 Units</div>
-                <div className="text-[11px] font-bold text-emerald-600">Rs. 284,500 Gross</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Top Foundation Shade</span>
-                <div className="text-2xl font-black text-amber-600">Shade 128 / Ivory</div>
-                <div className="text-[11px] text-slate-500">42% of base makeup sales</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Universal Return &amp; Exchange</span>
-                <div className="text-2xl font-black text-indigo-600">Zero Leakage</div>
-                <div className="text-[11px] text-indigo-600 font-bold">Auto shade swap &amp; restock</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Skincare &amp; Serums</span>
-                <div className="text-2xl font-black text-purple-600">Rs. 142,000</div>
-                <div className="text-[11px] text-purple-600 font-bold">48% net profit margin</div>
-              </div>
-            </div>
-          )}
-
-          {activeDemoModule === 'RESTAURANT_CAFE' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Orders Served Today</span>
-                <div className="text-2xl font-black text-orange-600">186 Orders</div>
-                <div className="text-[11px] font-bold text-emerald-600">Rs. 194,200 Gross</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Active Tables (Dine-In)</span>
-                <div className="text-2xl font-black text-amber-600">14 Tables</div>
-                <div className="text-[11px] text-slate-500">Avg 22 min turnover</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Top Selling Item</span>
-                <div className="text-2xl font-black text-indigo-600">Shinwari Karahi</div>
-                <div className="text-[11px] text-indigo-600 font-bold">48 Half/Full portions</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Takeaway &amp; Delivery</span>
-                <div className="text-2xl font-black text-emerald-600">72 Tokens</div>
-                <div className="text-[11px] text-emerald-600 font-bold">Fast counter tokens</div>
-              </div>
-            </div>
-          )}
-
-          {activeDemoModule === 'PHARMACY' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Rx Prescriptions Today</span>
-                <div className="text-2xl font-black text-cyan-600">148 Rx Bills</div>
-                <div className="text-[11px] font-bold text-emerald-600">Rs. 162,400 Dispensed</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Expired Batch Control</span>
-                <div className="text-2xl font-black text-rose-600">Strict Block</div>
-                <div className="text-[11px] text-rose-500 font-bold">Prevents expired lot sales</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Salt &amp; Substitute Match</span>
-                <div className="text-2xl font-black text-indigo-600">100% Linked</div>
-                <div className="text-[11px] text-indigo-600 font-bold">Paracetamol, Amoxicillin, Risek</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Pack Unit Flexibility</span>
-                <div className="text-2xl font-black text-emerald-600">Box / Strip / Tab</div>
-                <div className="text-[11px] text-emerald-600 font-bold">Automatic tablet fraction math</div>
-              </div>
-            </div>
-          )}
-
-          {activeDemoModule === 'WHOLESALE' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Master Cartons Dispatched</span>
-                <div className="text-2xl font-black text-amber-600">54 Cartons</div>
-                <div className="text-[11px] font-bold text-emerald-600">Rs. 648,000 B2B Volume</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Active Bilties &amp; Adda</span>
-                <div className="text-2xl font-black text-indigo-600">12 Gate Passes</div>
-                <div className="text-[11px] text-slate-500">Lahore • Peshawar • Multan</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Party Rate Toggle</span>
-                <div className="text-2xl font-black text-emerald-600">Carton / Piece</div>
-                <div className="text-[11px] text-emerald-600 font-bold">Wholesale vs Retail MRP</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-                <span className="text-xs text-slate-500 font-bold block">Dealer Credit Khata</span>
-                <div className="text-2xl font-black text-rose-600">28 Parties</div>
-                <div className="text-[11px] text-rose-500 font-bold">Previous balance printed on bill</div>
-              </div>
-            </div>
-          )}
+          </div>
 
           {/* Lower Two Columns: Recent Orders & Khata Balance */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-2">
@@ -993,7 +611,7 @@ const LandingDashboardPage = () => {
             <div className="lg:col-span-7 bg-slate-50 dark:bg-slate-900/40 p-4 rounded-2xl border border-slate-200 dark:border-slate-800/80 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                  Recent POS Billing Invoices
+                  Recent POS Billing Invoices (80mm Thermal Receipts)
                 </span>
                 <span className="text-[11px] font-mono text-slate-500">Auto-Refreshed</span>
               </div>
@@ -1001,10 +619,10 @@ const LandingDashboardPage = () => {
                 <div className="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <span className="font-bold text-slate-900 dark:text-white block truncate">#POS-1049 • Cash Sale</span>
-                    <span className="block text-[11px] text-slate-500 truncate">Men Leather Oxford (Size 9) x 1</span>
+                    <span className="block text-[11px] text-slate-500 truncate">Basmati Rice 5kg + Tapal Danedar Tea 900g</span>
                   </div>
                   <div className="text-right flex-shrink-0">
-                    <span className="font-black text-emerald-600 text-sm">Rs. 4,500</span>
+                    <span className="font-black text-emerald-600 text-sm">Rs. 3,450</span>
                     <span className="block text-[10px] text-slate-400">2 mins ago</span>
                   </div>
                 </div>
@@ -1012,10 +630,10 @@ const LandingDashboardPage = () => {
                 <div className="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <span className="font-bold text-slate-900 dark:text-white block truncate">#POS-1048 • Khata Udhar</span>
-                    <span className="block text-[11px] text-slate-500 truncate">Tariq Khan • Stitched Kurta (L) x 2</span>
+                    <span className="block text-[11px] text-slate-500 truncate">Tariq Khan • Dalda Cooking Oil 5L + Sugar 4kg</span>
                   </div>
                   <div className="text-right flex-shrink-0">
-                    <span className="font-black text-amber-600 text-sm">Rs. 6,200</span>
+                    <span className="font-black text-amber-600 text-sm">Rs. 3,890</span>
                     <span className="block text-[10px] text-slate-400">8 mins ago</span>
                   </div>
                 </div>
@@ -1023,10 +641,10 @@ const LandingDashboardPage = () => {
                 <div className="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <span className="font-bold text-slate-900 dark:text-white block truncate">#POS-1047 • JazzCash Wallet</span>
-                    <span className="block text-[11px] text-slate-500 truncate">Khaadi Lawn 3pc x 1</span>
+                    <span className="block text-[11px] text-slate-500 truncate">Olpers Milk Carton (12x1L) + Surf Excel 2kg</span>
                   </div>
                   <div className="text-right flex-shrink-0">
-                    <span className="font-black text-purple-600 text-sm">Rs. 3,850</span>
+                    <span className="font-black text-purple-600 text-sm">Rs. 4,620</span>
                     <span className="block text-[10px] text-slate-400">15 mins ago</span>
                   </div>
                 </div>
@@ -1072,29 +690,29 @@ const LandingDashboardPage = () => {
       </section>
 
       {/* ------------------------------------------------------------- */}
-      {/* 4. FOUR SPECIALIZED PAKISTANI RETAIL MODULES                 */}
+      {/* 4. FOUR CORE PAKISTANI RETAIL & SUPERMART CAPABILITIES         */}
       {/* ------------------------------------------------------------- */}
       <section id="features" className="scroll-mt-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-12">
         <div className="text-center space-y-3 max-w-3xl mx-auto">
           <h2 className="text-2xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tight">
-            Engineered for Pakistani Retail Realities
+            Engineered for Pakistani Retail, Grocery &amp; Supermarts
           </h2>
           <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300">
-            Unlike foreign POS systems that require expensive hardware and complex setup, NaveedPOS is tailored to the exact workflow of Pakistani shopkeepers.
+            Unlike foreign POS systems that require expensive hardware and complex setup, NaveedPOS is tailored to the exact daily workflow of grocery, Kiryana, and retail shop owners.
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {/* 1. POS Terminal */}
+          {/* 1. POS Billing & Barcode Scanning */}
           <div className="p-6 rounded-2xl bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 shadow-sm hover:shadow-md transition-all space-y-3">
             <div className="w-12 h-12 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
               <ShoppingCart className="w-6 h-6" />
             </div>
             <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-              POS Billing Counter
+              POS Billing &amp; Barcode
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Superfast barcode scanning, touch screen pills, keyboard shortcuts (F2, F4), and 80mm thermal receipts with 0% tax support.
+              Sub-second USB &amp; camera barcode scanning, loose KG/gram weight billing, keyboard shortcuts (F2, F4), and 80mm Urdu thermal receipt printing.
             </p>
           </div>
 
@@ -1107,20 +725,20 @@ const LandingDashboardPage = () => {
               Smart Customer Khata
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Eliminate lost notebooks. Track Udhar, credit limits, and send 1-click WhatsApp bill slips with recovery payment reminders.
+              Eliminate lost paper registers. Track customer Udhar, set credit limits, record Wasooli, and send 1-click WhatsApp bill slips &amp; reminders.
             </p>
           </div>
 
-          {/* 3. Multi-Industry Inventory */}
+          {/* 3. Grocery & Retail Inventory */}
           <div id="inventory" className="p-6 rounded-2xl bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 shadow-sm hover:shadow-md transition-all space-y-3">
             <div className="w-12 h-12 rounded-xl bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 flex items-center justify-center">
               <Package className="w-6 h-6" />
             </div>
             <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-              Size &amp; Color Variants
+              Inventory &amp; Stock Control
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Full variant matrix for Footwear (Sizes 6-11), Garments (S/M/L/XL), and Marts. Built-in barcode label printing and zero-product safety.
+              Real-time shelf stock tracking, carton-to-piece unboxing, near-expiry alerts (&lt;30 days), and built-in thermal barcode sticker generation.
             </p>
           </div>
 
@@ -1133,7 +751,7 @@ const LandingDashboardPage = () => {
               Day-End Cash Audit
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Pakistani banknote counter (Rs. 5000 down to Rs. 10 coins). Instantly matches counted cash against cash sales, wasooli, and daily expenses.
+              Pakistani banknote counter (Rs. 5000 down to Rs. 10 coins). Instantly matches counted drawer cash against cash sales, wasooli, and expenses.
             </p>
           </div>
         </div>
@@ -1149,28 +767,23 @@ const LandingDashboardPage = () => {
             <span>Honest Pakistani Rupee Pricing</span>
           </div>
           <h2 className="text-2xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tight">
-            Start Free. Upgrade As Your Business Grows.
+            Start Free. Upgrade As Your Store Grows.
           </h2>
           <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300">
             No credit card needed to begin. Pay via JazzCash, EasyPaisa, or direct bank transfer when you&apos;re ready.
           </p>
         </div>
 
-        {/* Industry Plan Switcher Tabs */}
+        {/* Retail / Supermart Plan Switcher Tabs */}
         <div className="flex flex-col items-center space-y-2 w-full">
           <span className="text-xs font-bold uppercase tracking-wider text-slate-500 text-center">
-            Select Your Industry for Customized Modules &amp; Pricing:
+            Choose Your Store Format for Customized Limits &amp; Pricing:
           </span>
           <div className="flex overflow-x-auto no-scrollbar snap-x snap-mandatory sm:flex-wrap items-center sm:justify-center gap-1.5 p-1.5 bg-slate-100 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 w-full sm:w-auto max-w-full">
             {[
-              { id: 'FOOTWEAR', label: 'Shoes / Footwear', icon: '👟' },
-              { id: 'GARMENTS', label: 'Garments & Boutique', icon: '👕' },
-              { id: 'GENERAL_STORE', label: 'Supermart & Kiryana', icon: '🛒' },
-              { id: 'PERFUME', label: 'Perfumery & Attar', icon: '🧴' },
-              { id: 'COSMETICS', label: 'Cosmetics & Beauty', icon: '💄' },
-              { id: 'RESTAURANT_CAFE', label: 'Restaurant & Cafe', icon: '🍔' },
-              { id: 'PHARMACY', label: 'Pharmacy & Medical', icon: '💊' },
-              { id: 'WHOLESALE', label: 'Wholesale & B2B', icon: '📦' },
+              { id: 'GENERAL_STORE', label: 'Grocery & Kiryana', icon: '🏬' },
+              { id: 'SUPERMARKET', label: 'Supermart & Cash & Carry', icon: '🛒' },
+              { id: 'RETAIL', label: 'General Retail Shop', icon: '🏪' },
             ].map((p) => {
               const active = pricingModule === p.id;
               return (
@@ -1212,7 +825,7 @@ const LandingDashboardPage = () => {
                 <span className="text-xs text-slate-500">/ 14 days</span>
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-300">
-                Experience the full power of NaveedPOS in your live store with zero financial commitment.
+                Experience the full power of NaveedPOS in your live retail or grocery store with zero commitment.
               </p>
 
               <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2.5 text-xs font-medium text-slate-700 dark:text-slate-300">
@@ -1230,7 +843,7 @@ const LandingDashboardPage = () => {
                 </div>
                 <div className="flex items-center gap-2">
                   <Check className="w-4 h-4 text-emerald-500 flex-shrink-0" />
-                  <span>Size &amp; Color Variants Catalog</span>
+                  <span>Barcode Stock &amp; Expiry Watchdog</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <Check className="w-4 h-4 text-emerald-500 flex-shrink-0" />
@@ -1241,7 +854,7 @@ const LandingDashboardPage = () => {
 
             <div className="pt-6">
               <Link
-                to={`/free-trial?industry=${activeDemoModule}`}
+                to="/free-trial?industry=GENERAL_STORE"
                 className="w-full py-3 bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-black text-xs rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center space-x-1.5 active:scale-95 min-h-[44px]"
               >
                 <span>Start 14-Day Free Trial</span>
@@ -1250,9 +863,9 @@ const LandingDashboardPage = () => {
             </div>
           </div>
 
-          {/* Card 2: Specialized Industry Plan */}
+          {/* Card 2: Specialized Retail / Supermart Plan */}
           {(() => {
-            const plan = INDUSTRY_PLANS[pricingModule] || INDUSTRY_PLANS.FOOTWEAR;
+            const plan = INDUSTRY_PLANS[pricingModule] || INDUSTRY_PLANS.GENERAL_STORE;
             return (
               <div className="p-5 sm:p-8 rounded-3xl bg-white dark:bg-slate-800/60 border-2 border-indigo-500/40 shadow-xl flex flex-col justify-between relative overflow-hidden">
                 <div className="space-y-4">
@@ -1261,7 +874,7 @@ const LandingDashboardPage = () => {
                       {plan.urdu}
                     </span>
                     <span className="bg-indigo-500 text-white font-black text-[10px] uppercase px-2.5 py-1 rounded-full">
-                      Industry Tailored
+                      Retail Tailored
                     </span>
                   </div>
                   <h3 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">

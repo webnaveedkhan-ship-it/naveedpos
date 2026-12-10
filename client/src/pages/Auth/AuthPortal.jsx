@@ -54,17 +54,12 @@ const getIndustryFromUrl = (loc) => {
   try {
     const params = new URLSearchParams(loc?.search || window.location.search);
     const ind = (params.get('industry') || params.get('businessType') || params.get('module') || '').toUpperCase();
-    if (['FOOTWEAR', 'GARMENTS', 'GENERAL_STORE', 'PERFUME', 'COSMETICS', 'RESTAURANT_CAFE', 'PHARMACY', 'WHOLESALE'].includes(ind)) return ind;
+    if (ind === 'SUPERMARKET') return 'SUPERMARKET';
+    if (ind === 'GENERAL_STORE' || ind === 'GROCERY' || ind === 'KIRYANA' || ind === 'RETAIL') return 'GENERAL_STORE';
 
     const path = (loc?.pathname || window.location.pathname || '').toLowerCase();
-    if (path.includes('footwear') || path.includes('shoes')) return 'FOOTWEAR';
-    if (path.includes('garment') || path.includes('boutique') || path.includes('clothing')) return 'GARMENTS';
-    if (path.includes('perfume') || path.includes('attar') || path.includes('fragrance')) return 'PERFUME';
-    if (path.includes('cosmetic') || path.includes('beauty') || path.includes('makeup')) return 'COSMETICS';
-    if (path.includes('restaurant') || path.includes('cafe') || path.includes('food')) return 'RESTAURANT_CAFE';
-    if (path.includes('pharmacy') || path.includes('medical') || path.includes('medicine') || path.includes('chemist')) return 'PHARMACY';
-    if (path.includes('wholesale') || path.includes('distribution') || path.includes('carton') || path.includes('fmcg') || path.includes('bulk')) return 'WHOLESALE';
-    if (path.includes('supermart') || path.includes('kiryana') || path.includes('general-store')) return 'GENERAL_STORE';
+    if (path.includes('supermart')) return 'SUPERMARKET';
+    if (path.includes('kiryana') || path.includes('grocery') || path.includes('general-store') || path.includes('retail')) return 'GENERAL_STORE';
   } catch {
     // ignore
   }
@@ -140,142 +135,57 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
   });
 
   const businessModuleDetails = {
-    FOOTWEAR: {
-      id: 'FOOTWEAR',
-      label: 'Footwear & Shoes',
-      urdu: 'جوتے اور چپل اسٹور',
-      icon: '👟',
-      tagline: 'Footwear Mart POS • Pakistani Sizes 6-11 Run',
-      urduTagline: 'سائز وائز اسٹاک، بروکن سائز رن الرٹس اور برانڈ اینالیٹکس',
-      features: [
-        { title: 'Sizes 6 to 11 Run', desc: 'Pre-configured Pakistani shoe size matrix.' },
-        { title: 'Broken Size Alert', desc: 'Detects orphan sizes to prevent dead stock.' },
-        { title: 'Shoe Box Barcodes', desc: 'Thermal sticker generator for shoe boxes.' },
-        { title: 'Pair Margin Tracker', desc: 'Calculates exact profit per pair sold.' },
-      ],
-    },
-    GARMENTS: {
-      id: 'GARMENTS',
-      label: 'Garments & Boutique',
-      urdu: 'کپڑے اور ملبوسات',
-      icon: '👕',
-      tagline: 'Boutique & Apparel POS • Sizes S to XXL',
-      urduTagline: 'کلیکشن وائز سیلز، سائز بریک ڈاؤن اور ٹیلرنگ آلٹریشن ٹریکر',
-      features: [
-        { title: 'Sizes S, M, L, XL', desc: 'Ready-to-wear sizing & color variations.' },
-        { title: 'Clothing Hang-Tags', desc: 'Print boutique tags with wash care & SKU.' },
-        { title: 'Tailoring & Alteration', desc: 'Track customer fits & pickup dates.' },
-        { title: 'Seasonal Collection', desc: 'Summer Lawn, Shawls & Kurta margins.' },
-      ],
-    },
     GENERAL_STORE: {
       id: 'GENERAL_STORE',
-      label: 'Supermart & Kiryana',
+      label: 'Grocery & Kiryana Store',
       urdu: 'کریانہ اور جنرل اسٹور',
+      icon: '🏬',
+      tagline: 'Fast Barcode POS • Thermal Receipts & Smart Khata',
+      urduTagline: 'بارکوڈ اسکیننگ، تھرمل رسید، اسٹاک کنٹرول اور کسٹمر کھاتہ',
+      features: [
+        { title: 'Fast Barcode Billing', desc: 'Sub-second USB/camera barcode checkout & F2/F4 shortcuts.' },
+        { title: '80mm Thermal Receipts', desc: 'Urdu/English printed receipts & 1-click WhatsApp bills.' },
+        { title: 'Inventory & Expiry Alerts', desc: 'Real-time shelf stock, loose KG scales & 30-day expiry warnings.' },
+        { title: 'Smart Customer Khata', desc: 'Track customer Udhar, credit limits & Wasooli recovery slips.' },
+      ],
+    },
+    SUPERMARKET: {
+      id: 'SUPERMARKET',
+      label: 'Supermart & Cash & Carry',
+      urdu: 'سپر مارکیٹ اور کیش اینڈ کیری',
       icon: '🛒',
-      tagline: 'Fast Barcode POS • Loose Scales & FMCG Expiry',
-      urduTagline: 'بارکوڈ اسکیننگ، وزنی اشیاء (کلو/گرام) اور ایکسپائری واچ ڈاگ',
+      tagline: 'High-Speed Supermart POS • Inventory & Khata',
+      urduTagline: 'تیز رفتار کاؤنٹر بلنگ، بارکوڈ لیبلز، کارٹن اسٹاک اور یومیہ حساب',
       features: [
-        { title: 'Rapid Barcode Scanning', desc: 'Sub-second thermal receipt checkout.' },
-        { title: 'Loose Weight Scales', desc: 'Sell Sugar, Flour, and Daal in KG/Grams.' },
-        { title: 'Expiry Date Watchdog', desc: 'Alerts for FMCG items expiring in 30 days.' },
-        { title: 'Wholesale Cartons', desc: 'Split carton packs into individual shelf units.' },
+        { title: 'Sub-Second POS Billing', desc: 'High-volume counter billing with instant barcode & search.' },
+        { title: 'Thermal Receipt Printing', desc: 'Clean 80mm thermal invoices with shop logo and Urdu terms.' },
+        { title: 'Stock & Carton Control', desc: 'Split master cartons into shelf pieces with low-stock alerts.' },
+        { title: 'Customer Khata & Audit', desc: 'Manage Udhar accounts & daily Pakistani banknote cash audit.' },
       ],
     },
-    PERFUME: {
-      id: 'PERFUME',
-      label: 'Perfumery & Attar',
-      urdu: 'عطر اور پرفیوم',
-      icon: '🧪',
-      tagline: 'Fragrance House POS • ML & Tola Formulations',
-      urduTagline: 'ملی لیٹر اور تولہ پیمائش، کسٹم خوشبو بلینڈنگ اور ٹیسٹر ٹریکنگ',
+    RETAIL: {
+      id: 'RETAIL',
+      label: 'General Retail Shop',
+      urdu: 'جنرل ریٹیل اسٹور',
+      icon: '🏪',
+      tagline: 'Retail Store POS • Billing, Stock & Customer Khata',
+      urduTagline: 'ریٹیل بلنگ، اسٹاک مینجمنٹ، تھرمل پرنٹنگ اور ادھار کھاتہ',
       features: [
-        { title: 'ML & Tola Dispensing', desc: 'Precision volume tracking for pure oils.' },
-        { title: 'Tester Bottle Depletion', desc: 'Measure tester sprays against checkout sales.' },
-        { title: 'Fragrance Note Families', desc: 'Dehn Al Oud, French Musk, Amber & Citrus.' },
-        { title: 'Custom Blend Formulas', desc: 'Record oil-to-alcohol blend recipes.' },
-      ],
-    },
-    COSMETICS: {
-      id: 'COSMETICS',
-      label: 'Cosmetics & Beauty',
-      urdu: 'کاسمیٹکس اور بیوٹی',
-      icon: '💄',
-      tagline: 'Cosmetics POS • Shades, Volumes & Universal Return',
-      urduTagline: 'شیڈز وائز اسٹاک، ایم ایل اور گرام، اور یونیورسل ریٹرن سسٹم',
-      features: [
-        { title: 'Shades & Swatches', desc: 'Pre-configured base shades, tone variations & lipstick numbers.' },
-        { title: 'Volume & ML Sizing', desc: 'Track serums, foundation liquids and beauty oils in ml.' },
-        { title: 'Universal Return & Swap', desc: 'Direct shade swap and sales return with stock auto-restoration.' },
-        { title: 'Expiry & Batch Warning', desc: 'Alerts before skincare and foundation expiration dates.' },
-      ],
-    },
-    RESTAURANT_CAFE: {
-      id: 'RESTAURANT_CAFE',
-      label: 'Restaurant & Cafe',
-      urdu: 'ریسٹورنٹ اور کیفے',
-      icon: '🍔',
-      tagline: 'Restaurant POS • Dine-In, Takeaway, KOT & Modifiers',
-      urduTagline: 'ڈائن ان، ٹیک اوے، ٹیبل اور ٹوکن سسٹم، کچن آرڈر سلپ اور ذائقہ ایڈ آنز',
-      features: [
-        { title: 'Dine-In, Takeaway & Delivery', desc: '1-tap order mode switching with table & token tagging.' },
-        { title: 'Serving Sizes & Modifiers', desc: 'Portion sizes (Half/Full) with add-on modifiers (+Cheese, +Dip).' },
-        { title: 'Kitchen Order Tickets (KOT)', desc: 'Instant 80mm thermal cooking slips with kitchen prep notes.' },
-        { title: 'Customer Khata & Universal Return', desc: 'Maintain dining udhar ledgers and instant meal/item returns.' },
-      ],
-    },
-    PHARMACY: {
-      id: 'PHARMACY',
-      label: 'Pharmacy & Medical Store',
-      urdu: 'فارمیسی اور میڈیکل اسٹور',
-      icon: '💊',
-      tagline: 'Pharmacy POS • Formula, Strength, Batch & Expiry Alerts',
-      urduTagline: 'جنیرک فارمولا، طاقت (mg/ml)، بیچ نمبر، ایکسپائری ٹریکنگ اور لوز ٹیبلٹ بلنگ',
-      features: [
-        { title: 'Generic & Strength', desc: 'Pre-linked formula names and potencies (e.g., 500mg, 100ml).' },
-        { title: 'Batch & Expiry Alerts', desc: 'Color-coded visual warnings for near-expiry (30d) and expired medicines.' },
-        { title: 'Box, Strip & Loose Billing', desc: 'Seamlessly sell entire boxes, foil strips, or individual loose tablets.' },
-        { title: 'Patient Khata & Medicine Return', desc: 'Track patient credit ledgers and restore returned batch inventory.' },
-      ],
-    },
-    WHOLESALE: {
-      id: 'WHOLESALE',
-      label: 'Wholesale & Distribution',
-      urdu: 'تھوک اور ڈسٹری بیوشن',
-      icon: '📦',
-      tagline: 'Wholesale POS • Carton & Piece Rates, B2B Party Khata & Bilty Tracker',
-      urduTagline: 'کارٹن اور دانہ ریٹ، پارٹی کھاتہ، سابقہ بقایا اور بلٹی و ٹرانسپورٹ ٹریکر',
-      features: [
-        { title: 'Carton / Pack / Piece Math', desc: 'Instant carton unboxing and automatic fractional stock deduction.' },
-        { title: 'Dual Party / Retail Rates', desc: '1-click toggle between wholesale party rates and standard retail prices.' },
-        { title: 'B2B Party Khata & Credit Limits', desc: 'Previous balance + current bill on invoices with credit warnings.' },
-        { title: 'Bilty # & Transport Tracking', desc: 'Log gate passes, delivery routes, and transport cargo info on bills.' },
+        { title: 'Rapid POS Counter', desc: 'Fast checkout for Cash, JazzCash, EasyPaisa, Bank & Khata.' },
+        { title: 'Thermal Slip Printing', desc: 'Instant 80mm thermal receipts & WhatsApp bill sharing.' },
+        { title: 'Live Stock & Barcodes', desc: 'Generate barcode labels and monitor stock levels in real time.' },
+        { title: 'Khata & Day-End Cash', desc: 'Complete Udhar ledger and Sham Ka Hisaab cash drawer tally.' },
       ],
     },
   };
 
-  const handleLaunchModuleDemo = async (modType) => {
+  const handleLaunchModuleDemo = async () => {
     try {
       localStorage.removeItem('impersonatingFrom');
       setActiveTab('login');
-      const normalizedTarget = modType === 'GENERAL_STORE' ? 'SUPERMARKET' : modType;
-      localStorage.setItem('naveedpos_business_type', normalizedTarget);
-      setSelectedBusinessModule(modType);
-
-      const DEMO_CREDENTIALS_BY_MODULE = {
-        FOOTWEAR: 'khan@naveedpos.com',
-        GARMENTS: 'metro@naveedpos.com',
-        GENERAL_STORE: 'admin@naveedpos.com',
-        SUPERMARKET: 'admin@naveedpos.com',
-        PERFUME: 'trial@naveedpos.com',
-        COSMETICS: 'cosmetics@naveedpos.com',
-        RESTAURANT_CAFE: 'cafe@naveedpos.com',
-        PHARMACY: 'pharmacy@naveedpos.com',
-        WHOLESALE: 'wholesale@naveedpos.com',
-      };
-
-      const targetEmail = DEMO_CREDENTIALS_BY_MODULE[modType] || 'admin@naveedpos.com';
-      await handleLoginSubmit(null, targetEmail, 'admin123', normalizedTarget);
+      localStorage.setItem('naveedpos_business_type', 'SUPERMARKET');
+      setSelectedBusinessModule('SUPERMARKET');
+      await handleLoginSubmit(null, 'admin@naveedpos.com', 'admin123', 'SUPERMARKET');
     } catch (err) {
       console.error('Launch Demo Error:', err);
     }
@@ -554,15 +464,18 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
       return;
     }
 
-    const payload = {
-      shopName: shopName.trim(),
-      ownerName: ownerName.trim(),
-      email: cleanEmail,
-      phone: cleanPhone || '',
-      city: 'Islamabad',
-      password,
-      businessType: selectedBusinessModule,
-    };
+      const resolvedSignupBusinessType =
+        selectedBusinessModule === 'RETAIL' ? 'GENERAL_STORE' : selectedBusinessModule;
+
+      const payload = {
+        shopName: shopName.trim(),
+        ownerName: ownerName.trim(),
+        email: cleanEmail,
+        phone: cleanPhone || '',
+        city: 'Islamabad',
+        password,
+        businessType: resolvedSignupBusinessType,
+      };
 
     try {
       setIsLoading(true);
@@ -654,7 +567,7 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
               Home
             </Link>
             <Link to="/#solutions" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition">
-              Industry Modules
+              Retail Solutions
             </Link>
             <Link to="/#pricing" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition">
               Pricing Plans
@@ -1339,100 +1252,21 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                     )}
                   </button>
 
-                  {/* 1-Click Business Module Demo Dashboards */}
+                  {/* 1-Click Retail / Grocery / Supermart Live Demo */}
                   <div className="pt-1 space-y-1.5">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block text-center">
-                      ⚡ 1-Click Live Test for Your Business:
+                      ⚡ 1-Click Live Test for Retail &amp; Supermart:
                     </span>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleLaunchModuleDemo('FOOTWEAR')}
-                        disabled={isLoading}
-                        className="py-1.5 px-2 bg-slate-100 hover:bg-amber-100 dark:bg-slate-800/80 dark:hover:bg-amber-950/40 text-slate-800 dark:text-slate-200 hover:text-amber-800 dark:hover:text-amber-300 font-bold text-[11px] rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center justify-center space-x-1"
-                        title="Test Footwear & Shoe Mart Dashboard"
-                      >
-                        <span>👟</span>
-                        <span className="truncate">Demo Footwear</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleLaunchModuleDemo('GARMENTS')}
-                        disabled={isLoading}
-                        className="py-1.5 px-2 bg-slate-100 hover:bg-blue-100 dark:bg-slate-800/80 dark:hover:bg-blue-950/40 text-slate-800 dark:text-slate-200 hover:text-blue-800 dark:hover:text-blue-300 font-bold text-[11px] rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center justify-center space-x-1"
-                        title="Test Garments & Boutique Dashboard"
-                      >
-                        <span>👕</span>
-                        <span className="truncate">Demo Garments</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleLaunchModuleDemo('GENERAL_STORE')}
-                        disabled={isLoading}
-                        className="py-1.5 px-2 bg-slate-100 hover:bg-emerald-100 dark:bg-slate-800/80 dark:hover:bg-emerald-950/40 text-slate-800 dark:text-slate-200 hover:text-emerald-800 dark:hover:text-emerald-300 font-bold text-[11px] rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center justify-center space-x-1"
-                        title="Test Supermart & Grocery Dashboard"
-                      >
-                        <span>🛒</span>
-                        <span className="truncate">Demo Supermart</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleLaunchModuleDemo('PERFUME')}
-                        disabled={isLoading}
-                        className="py-1.5 px-2 bg-slate-100 hover:bg-purple-100 dark:bg-slate-800/80 dark:hover:bg-purple-950/40 text-slate-800 dark:text-slate-200 hover:text-purple-800 dark:hover:text-purple-300 font-bold text-[11px] rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center justify-center space-x-1"
-                        title="Test Perfumery & Attar Dashboard"
-                      >
-                        <span>🧪</span>
-                        <span className="truncate">Demo Perfumery</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleLaunchModuleDemo('COSMETICS')}
-                        disabled={isLoading}
-                        className="py-1.5 px-2 bg-slate-100 hover:bg-pink-100 dark:bg-slate-800/80 dark:hover:bg-pink-950/40 text-slate-800 dark:text-slate-200 hover:text-pink-800 dark:hover:text-pink-300 font-bold text-[11px] rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center justify-center space-x-1"
-                        title="Test Cosmetics & Beauty Dashboard"
-                      >
-                        <span>💄</span>
-                        <span className="truncate">Demo Cosmetics</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleLaunchModuleDemo('RESTAURANT_CAFE')}
-                        disabled={isLoading}
-                        className="py-1.5 px-2 bg-slate-100 hover:bg-orange-100 dark:bg-slate-800/80 dark:hover:bg-orange-950/40 text-slate-800 dark:text-slate-200 hover:text-orange-800 dark:hover:text-orange-300 font-bold text-[11px] rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center justify-center space-x-1"
-                        title="Test Restaurant & Cafe Dashboard"
-                      >
-                        <span>🍔</span>
-                        <span className="truncate">Demo Restaurant / Cafe</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleLaunchModuleDemo('PHARMACY')}
-                        disabled={isLoading}
-                        className="py-1.5 px-2 bg-slate-100 hover:bg-teal-100 dark:bg-slate-800/80 dark:hover:bg-teal-950/40 text-slate-800 dark:text-slate-200 hover:text-teal-800 dark:hover:text-teal-300 font-bold text-[11px] rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center justify-center space-x-1"
-                        title="Test Pharmacy & Medical Store Dashboard"
-                      >
-                        <span>💊</span>
-                        <span className="truncate">Demo Pharmacy</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleLaunchModuleDemo('WHOLESALE')}
-                        disabled={isLoading}
-                        className="py-1.5 px-2 bg-slate-100 hover:bg-amber-100 dark:bg-slate-800/80 dark:hover:bg-amber-950/40 text-slate-800 dark:text-slate-200 hover:text-amber-800 dark:hover:text-amber-300 font-bold text-[11px] rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center justify-center space-x-1"
-                        title="Test Wholesale & FMCG Distribution Dashboard"
-                      >
-                        <span>📦</span>
-                        <span className="truncate">Demo Wholesale</span>
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleLaunchModuleDemo()}
+                      disabled={isLoading}
+                      className="w-full py-2 px-3 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 font-bold text-xs rounded-xl border border-emerald-200 dark:border-emerald-800 transition flex items-center justify-center space-x-2"
+                      title="Test Live Retail, Grocery & Supermart Dashboard"
+                    >
+                      <span>🛒</span>
+                      <span>Launch Live Supermart &amp; Retail Demo</span>
+                    </button>
                   </div>
 
                   {/* Switch to Free Trial */}
@@ -1491,14 +1325,9 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                           onChange={(e) => setSelectedBusinessModule(e.target.value)}
                           className="w-full px-3 py-2 text-xs font-bold rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer appearance-none pr-9 truncate"
                         >
-                          <option value="GENERAL_STORE">🛒 Supermart &amp; Kiryana</option>
-                          <option value="FOOTWEAR">👟 Footwear &amp; Shoes Mart</option>
-                          <option value="GARMENTS">👕 Garments &amp; Boutique</option>
-                          <option value="PERFUME">🧪 Perfumery &amp; Attar House</option>
-                          <option value="COSMETICS">💄 Cosmetics &amp; Beauty Mart</option>
-                          <option value="RESTAURANT_CAFE">🍔 Restaurant, Cafe &amp; Fast Food</option>
-                          <option value="PHARMACY">💊 Pharmacy &amp; Medical Store</option>
-                          <option value="WHOLESALE">📦 Wholesale &amp; Distribution</option>
+                          <option value="GENERAL_STORE">🏬 Grocery &amp; Kiryana Store</option>
+                          <option value="SUPERMARKET">🛒 Supermart &amp; Cash &amp; Carry</option>
+                          <option value="RETAIL">🏪 General Retail Shop</option>
                         </select>
                         <div className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-slate-400">
                           <Building2 className="w-3.5 h-3.5" />
@@ -1522,7 +1351,7 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                           type="text"
                           value={shopName}
                           onChange={(e) => setShopName(e.target.value)}
-                          placeholder="e.g. Metro Mart, Khan Footwear, etc."
+                          placeholder="e.g. Al-Madina Supermart, Bismillah Kiryana"
                           required
                           className="w-full pl-8 pr-2.5 py-2 bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 focus:border-emerald-500 dark:focus:border-cyan-400 focus:ring-1 focus:ring-emerald-500 dark:focus:ring-cyan-400 rounded-xl text-xs sm:text-sm font-medium outline-none transition min-h-[40px]"
                         />

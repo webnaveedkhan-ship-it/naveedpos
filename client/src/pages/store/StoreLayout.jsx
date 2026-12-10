@@ -50,12 +50,13 @@ const StoreLayout = () => {
       case 'FOOTWEAR': return { icon: '👟', label: 'Footwear & Shoes' };
       case 'GARMENTS': return { icon: '👗', label: 'Garments & Boutique' };
       case 'SUPERMARKET': return { icon: '🛒', label: 'Supermarket & Kiryana' };
+      case 'GENERAL_STORE': return { icon: '🏬', label: 'Grocery & Supermart' };
       case 'PERFUME': return { icon: '🧪', label: 'Perfumery & Attar' };
       case 'COSMETICS': return { icon: '💄', label: 'Cosmetics & Beauty' };
       case 'RESTAURANT_CAFE': return { icon: '🍽️', label: 'Restaurant & Cafe' };
       case 'PHARMACY': return { icon: '💊', label: 'Pharmacy & Medical' };
       case 'WHOLESALE': return { icon: '📦', label: 'Wholesale & B2B' };
-      default: return { icon: '🏪', label: 'Retail Store' };
+      default: return { icon: '🛒', label: 'Retail & Supermart' };
     }
   };
   const bizBadge = getBusinessModelBadge(effectiveBusinessType);

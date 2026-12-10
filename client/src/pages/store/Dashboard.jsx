@@ -821,7 +821,7 @@ export default function Dashboard() {
 
   // Sync articles when active module changes
   useEffect(() => {
-    const cfg = MODULE_CONFIGS[activeModule] || MODULE_CONFIGS.FOOTWEAR;
+    const cfg = MODULE_CONFIGS[activeModule] || MODULE_CONFIGS.GENERAL_STORE;
     setArticles(cfg.articles);
     setSelectedArticleId(cfg.articles[0]?._id || null);
     setSelectedVariantIndex(0);
