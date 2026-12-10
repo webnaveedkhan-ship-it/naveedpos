@@ -287,21 +287,31 @@ const InventoryPage = () => {
     fetchCategories();
   }, [fetchCategories]);
 
-  // Handle direct navigation shortcuts (?action=add or custom event)
+  // Handle direct navigation shortcuts (?action=add, ?action=scan, or custom event)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('action') === 'add' || params.get('add') === 'true') {
+    const action = params.get('action');
+    if (action === 'add' || params.get('add') === 'true') {
       setEditingProduct(null);
       setIsModalOpen(true);
+    } else if (action === 'scan' || params.get('scan') === 'true') {
+      setIsCameraScannerOpen(true);
     }
 
     const handleOpenAdd = () => {
       setEditingProduct(null);
       setIsModalOpen(true);
     };
+    const handleOpenScan = () => {
+      setIsCameraScannerOpen(true);
+    };
 
     window.addEventListener('open-add-product', handleOpenAdd);
-    return () => window.removeEventListener('open-add-product', handleOpenAdd);
+    window.addEventListener('open-inventory-scan', handleOpenScan);
+    return () => {
+      window.removeEventListener('open-add-product', handleOpenAdd);
+      window.removeEventListener('open-inventory-scan', handleOpenScan);
+    };
   }, []);
 
   const handleSaveProduct = async (formData, id) => {

@@ -37,6 +37,7 @@ import {
   Pill,
   Truck,
   ShoppingBag,
+  Camera,
 } from 'lucide-react';
 
 // ============================================================================
@@ -1282,8 +1283,16 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* Live Sync Status, Low Stock Alert Badge & Manual Refresh */}
-        <div className="flex items-center space-x-2 self-start sm:self-center flex-shrink-0">
+        {/* Live Sync Status, Scan Inventory Button, Low Stock Alert Badge & Manual Refresh */}
+        <div className="flex items-center flex-wrap gap-2 self-start sm:self-center flex-shrink-0">
+          <Link
+            to="/inventory?action=scan"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black transition active:scale-95 shadow-sm shadow-emerald-600/20"
+            title="Scan product barcode with USB or Camera to add or restock inventory"
+          >
+            <Camera className="w-3.5 h-3.5 flex-shrink-0" />
+            <span>Scan Inventory</span>
+          </Link>
           {/* Low Stock Alert Badge */}
           {lowStockProducts.length > 0 ? (
             <a

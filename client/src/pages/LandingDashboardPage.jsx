@@ -36,59 +36,25 @@ const LandingDashboardPage = () => {
   const navigate = useNavigate();
   const { login, isAuthenticated, isSuperAdmin, isImpersonating } = useAuth();
   const [isDemoLoading, setIsDemoLoading] = useState(false);
-  const [activeDemoModule, setActiveDemoModule] = useState('GENERAL_STORE');
-  const [pricingModule, setPricingModule] = useState('GENERAL_STORE');
+  const [activeDemoModule] = useState('SUPERMARKET');
+  const [pricingModule] = useState('SUPERMARKET');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const INDUSTRY_PLANS = {
-    GENERAL_STORE: {
-      id: 'GENERAL_STORE',
-      title: 'Super Mart & Kiryana',
-      urdu: 'کریانہ اور سپر مارٹ',
-      price: 'Rs. 3,500',
-      period: '/ month',
-      desc: 'Built for neighborhood Kiryana stores, grocery shops, and daily retail counters.',
-      features: [
-        'Fast USB & Camera Barcode Checkout',
-        'Loose-Item KG & Fractional Gram Billing',
-        '80mm Urdu Thermal Receipt Printing',
-        'Real-Time Stock & Low-Stock Alerts',
-        'Smart Customer Khata with Credit Limits',
-        'Day-End Banknote Drawer Audit (Sham Ka Hisaab)',
-      ],
-    },
-    SUPERMARKET: {
-      id: 'SUPERMARKET',
-      title: 'Supermarket & Cash & Carry',
-      urdu: 'سپر مارکیٹ اور کیش اینڈ کیری',
-      price: 'Rs. 4,500',
-      period: '/ month',
-      desc: 'Built for high-volume supermarkets, departmental marts, and multi-counter retail.',
-      features: [
-        'Multi-Cashier Sub-Second Barcode Billing',
-        'Carton-to-Piece Auto Unboxing & Shelf Stock',
-        '30-Day FMCG Expiry Watchdog Alerts',
-        '80mm Urdu Thermal Receipts & WhatsApp Slips',
-        'Customer Khata Ledger & Wasooli Reminders',
-        'Daily Net Profit & Supplier Purchase Tracking',
-      ],
-    },
-    RETAIL: {
-      id: 'GENERAL_STORE',
-      title: 'General Retail Mart',
-      urdu: 'جنرل ریٹیل اسٹور',
-      price: 'Rs. 3,500',
-      period: '/ month',
-      desc: 'Complete retail billing, barcode label printing, inventory control, and digital Khata.',
-      features: [
-        'Custom Barcode Label Generation & Scanning',
-        'Instant POS Counter Billing (F2 / F4 Shortcuts)',
-        'Urdu & English 80mm Thermal Receipt Printing',
-        'Stock Velocity, Sales Returns & Audit Logs',
-        'Customer Khata Udhar & WhatsApp Receipts',
-        'Offline-Resilient Billing Sync',
-      ],
-    },
+  const SUPERMART_PLAN = {
+    id: 'SUPERMARKET',
+    title: 'Supermart & Cash & Carry',
+    urdu: 'سپر مارکیٹ اور کیش اینڈ کیری',
+    price: 'Rs. 4,500',
+    period: '/ month',
+    desc: 'Built for high-volume supermarkets, cash & carry stores, and busy multi-counter marts.',
+    features: [
+      'USB & Camera Inventory Barcode Scanner',
+      'Sub-Second POS Billing & Loose KG / Gram Scales',
+      'Carton-to-Piece Auto Unboxing & Shelf Stock',
+      '30-Day Near-Expiry Watchdog & Low-Stock Alerts',
+      '80mm Urdu Thermal Receipts & WhatsApp Slips',
+      'Smart Customer Khata & Day-End Cash Audit',
+    ],
   };
 
   // If already logged in, quick redirect button
@@ -161,7 +127,7 @@ const LandingDashboardPage = () => {
               <div className="absolute top-full -left-4 w-72 pt-2 hidden group-hover:block hover:block z-50 animate-in fade-in-50 zoom-in-95 duration-150">
                 <div className="p-2.5 bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 space-y-1">
                   <div className="px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                    Retail &amp; Supermart Solutions
+                    Supermart &amp; Cash &amp; Carry Solution
                   </div>
                   <Link
                     to="/solutions/supermart"
@@ -170,27 +136,7 @@ const LandingDashboardPage = () => {
                     <span className="text-xl">🛒</span>
                     <div>
                       <span className="text-xs font-bold text-slate-900 dark:text-white block">Supermart &amp; Cash &amp; Carry</span>
-                      <span className="text-[10px] text-slate-500 block">Barcode billing, loose KG &amp; expiry</span>
-                    </div>
-                  </Link>
-                  <Link
-                    to="/solutions/grocery"
-                    className="flex items-center space-x-2.5 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                  >
-                    <span className="text-xl">🏬</span>
-                    <div>
-                      <span className="text-xs font-bold text-slate-900 dark:text-white block">Grocery &amp; Kiryana Store</span>
-                      <span className="text-[10px] text-slate-500 block">Smart Khata Udhar &amp; 80mm thermal receipts</span>
-                    </div>
-                  </Link>
-                  <Link
-                    to="/solutions/retail"
-                    className="flex items-center space-x-2.5 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                  >
-                    <span className="text-xl">🏪</span>
-                    <div>
-                      <span className="text-xs font-bold text-slate-900 dark:text-white block">General Retail Mart</span>
-                      <span className="text-[10px] text-slate-500 block">Stock control, barcode labels &amp; cash audit</span>
+                      <span className="text-[10px] text-slate-500 block">Inventory barcode scanner, fast POS &amp; Khata</span>
                     </div>
                   </Link>
                 </div>
@@ -293,34 +239,16 @@ const LandingDashboardPage = () => {
 
             <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
               <div className="px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                Retail &amp; Supermart Solutions
+                Dedicated Solution
               </div>
-              <div className="grid grid-cols-1 gap-1.5">
-                <Link
-                  to="/solutions/supermart"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center space-x-2 px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
-                >
-                  <span>🛒</span>
-                  <span>Supermart &amp; Cash &amp; Carry</span>
-                </Link>
-                <Link
-                  to="/solutions/grocery"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center space-x-2 px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
-                >
-                  <span>🏬</span>
-                  <span>Grocery &amp; Kiryana Store</span>
-                </Link>
-                <Link
-                  to="/solutions/retail"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center space-x-2 px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
-                >
-                  <span>🏪</span>
-                  <span>General Retail Mart</span>
-                </Link>
-              </div>
+              <Link
+                to="/solutions/supermart"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center space-x-2 px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
+              >
+                <span>🛒</span>
+                <span>Supermart &amp; Cash &amp; Carry POS</span>
+              </Link>
             </div>
 
             {!isAuthenticated && (
@@ -375,7 +303,7 @@ const LandingDashboardPage = () => {
 
           {/* Main Title */}
           <h1 className="text-2xl sm:text-5xl lg:text-6xl font-black text-slate-900 dark:text-white tracking-tight max-w-4xl mx-auto leading-[1.15]">
-            Modern Pakistani Retail, Grocery &amp; Supermart{' '}
+            Modern Pakistani Supermart &amp; Cash &amp; Carry{' '}
             <span className="bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-500 bg-clip-text text-transparent">
               POS &amp; Smart Khata
             </span>{' '}
@@ -387,11 +315,11 @@ const LandingDashboardPage = () => {
             dir="rtl"
             className="text-sm sm:text-xl font-bold text-emerald-700 dark:text-emerald-400 max-w-2xl mx-auto font-sans leading-relaxed"
           >
-            کاغذی کھاتہ، مسنگ اسٹاک اور مینوئل بلنگ کو خیرباد کہیں — سپر مارٹ، کریانہ اور ریٹیل اسٹور پر فوری چالو کریں
+            کاغذی کھاتہ، مسنگ اسٹاک اور مینوئل بلنگ کو خیرباد کہیں — سپر مارکیٹ اور کیش اینڈ کیری پر فوری چالو کریں
           </p>
 
           <p className="text-xs sm:text-base text-slate-600 dark:text-slate-300 max-w-2xl mx-auto leading-relaxed">
-            Engineered exclusively for Pakistani grocery shops, Kiryana general stores, cash &amp; carry marts, and retail counters. Includes fast barcode billing, 80mm Urdu thermal receipts, real-time inventory &amp; expiry control, WhatsApp bills, and customer Khata.
+            Engineered exclusively for Pakistani Supermart &amp; Cash &amp; Carry stores. Includes USB &amp; camera inventory barcode scanner, fast checkout billing, 80mm Urdu thermal receipts, expiry alerts, WhatsApp bills, and customer Khata.
           </p>
 
           {/* Dual Action Buttons: [ Start Free Trial ] & [ Store Login ] & [ Live Demo ] */}
@@ -499,155 +427,138 @@ const LandingDashboardPage = () => {
       </section>
 
       {/* ------------------------------------------------------------- */}
-      {/* 3. RETAIL, GROCERY & SUPERMART LIVE DEMO SHOWCASE             */}
+      {/* 3. SUPERMART & CASH & CARRY LIVE DEMO SHOWCASE                */}
       {/* ------------------------------------------------------------- */}
       <section id="solutions" className="scroll-mt-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-12 sm:pb-16">
         <div className="rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/80 shadow-2xl p-4 sm:p-8 backdrop-blur-xl space-y-5 sm:space-y-6">
-          {/* Focused Retail / Grocery / Supermart Showcase Tabs */}
-          <div className="space-y-2 pb-1">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
-              <span className="font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Explore Dedicated POS Dashboard for Retail, Grocery &amp; Supermarts:
-              </span>
-              <span className="text-emerald-600 dark:text-emerald-400 font-bold">
-                100% Built for Grocery, Kiryana &amp; Supermart Counters
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {[
-                { id: 'GENERAL_STORE', label: 'Grocery & Kiryana Store', icon: '🏬', urdu: 'کریانہ اور جنرل اسٹور' },
-                { id: 'SUPERMARKET', label: 'Supermart & Cash & Carry', icon: '🛒', urdu: 'سپر مارکیٹ و کیش اینڈ کیری' },
-                { id: 'RETAIL', label: 'General Retail Shop', icon: '🏪', urdu: 'جنرل ریٹیل شاپ' },
-              ].map((m) => {
-                const isSel = activeDemoModule === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setActiveDemoModule(m.id)}
-                    className={`p-3 rounded-2xl border text-left transition-all active:scale-[0.98] ${
-                      isSel
-                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 border-emerald-500 shadow-md ring-2 ring-emerald-500/30'
-                        : 'bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-700/80 text-slate-700 dark:text-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-center space-x-2">
-                      <span className="text-xl sm:text-2xl flex-shrink-0">{m.icon}</span>
-                      <div className="min-w-0">
-                        <span className="text-xs font-bold block truncate">{m.label}</span>
-                        <span className="text-[10px] opacity-80 block truncate font-sans">{m.urdu}</span>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Top Bar of the Mock Dashboard */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 gap-3">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="flex items-center gap-1.5 flex-shrink-0">
-                <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-rose-500" />
-                <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-amber-500" />
-                <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-emerald-500" />
+          {/* Single Dedicated Supermart & Cash & Carry Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-transparent border border-emerald-500/25">
+            <div className="flex items-center space-x-3">
+              <div className="w-11 h-11 rounded-2xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 flex items-center justify-center text-2xl shadow-md flex-shrink-0">
+                🛒
               </div>
-              <span className="text-[11px] sm:text-xs font-mono font-bold text-slate-400 truncate">
-                NaveedPOS • {INDUSTRY_PLANS[activeDemoModule]?.title || 'Supermart & Kiryana'} (Live Retail View)
-              </span>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+                    Supermart &amp; Cash &amp; Carry
+                  </span>
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950 uppercase tracking-wider">
+                    Only Active Module
+                  </span>
+                </div>
+                <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 font-sans block" dir="rtl">
+                  سپر مارکیٹ اور کیش اینڈ کیری — انوینٹری بارکوڈ اسکینر، تیز بلنگ اور آسان مالیاتی تجزیہ
+                </span>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                🟢 Retail POS Active
-              </span>
               <Link
                 to="/free-trial?industry=GENERAL_STORE"
-                className="w-full sm:w-auto justify-center text-xs font-black px-3 py-2 sm:py-1.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 rounded-lg hover:brightness-105 transition shadow-sm flex items-center space-x-1"
-                title="Start 14-day free trial for your Grocery, Supermart, or Retail store"
+                className="w-full sm:w-auto justify-center text-xs font-black px-3.5 py-2 bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 rounded-xl hover:brightness-105 transition shadow-sm flex items-center space-x-1"
+                title="Start 14-day free trial for Supermart & Cash & Carry"
               >
                 <Sparkles className="w-3.5 h-3.5 text-amber-900 flex-shrink-0" />
-                <span className="truncate">Start 14-Day Retail Trial ➔</span>
+                <span className="truncate">Start 14-Day Free Trial ➔</span>
               </Link>
               <button
                 type="button"
                 onClick={() => handleLaunchDemo()}
                 disabled={isDemoLoading}
-                className="w-full sm:w-auto justify-center text-xs font-bold px-3 py-2 sm:py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 transition shadow-sm flex items-center space-x-1"
+                className="w-full sm:w-auto justify-center text-xs font-bold px-3.5 py-2 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition shadow-sm flex items-center space-x-1"
               >
-                <span>⚡ Quick Demo</span>
+                <span>⚡ Launch Live Demo</span>
               </button>
             </div>
           </div>
 
-          {/* Retail, Grocery & Supermart 4 KPI Stat Cards */}
+          {/* Latest Supermart & Cash & Carry 4 Core KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-              <span className="text-xs text-slate-500 font-bold block">Checkout Invoices (بلز)</span>
-              <div className="text-2xl font-black text-slate-900 dark:text-white">348 Bills</div>
-              <div className="text-[11px] font-bold text-emerald-600">Sub-second barcode scanning</div>
+              <span className="text-xs text-slate-500 font-bold block">Inventory Barcode Scanner</span>
+              <div className="text-2xl font-black text-emerald-600">USB &amp; Camera</div>
+              <div className="text-[11px] font-bold text-slate-500">Scan to add, lookup or restock</div>
             </div>
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-              <span className="text-xs text-slate-500 font-bold block">Loose Weight Sales (کلو / گرام)</span>
-              <div className="text-2xl font-black text-cyan-600">420 KG Sold</div>
-              <div className="text-[11px] text-slate-500">Sugar, Basmati Rice, Atta &amp; Daal</div>
+              <span className="text-xs text-slate-500 font-bold block">Loose Weight &amp; Cartons</span>
+              <div className="text-2xl font-black text-cyan-600">KG / Carton Sync</div>
+              <div className="text-[11px] text-slate-500">Auto-unboxing &amp; fractional scales</div>
             </div>
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
               <span className="text-xs text-slate-500 font-bold block">Expiry Watchdog (&lt;30 days)</span>
-              <div className="text-2xl font-black text-rose-600">3 Items</div>
-              <div className="text-[11px] text-rose-500">Dairy, Beverages &amp; Bakery alerts</div>
+              <div className="text-2xl font-black text-rose-600">Live Alerts</div>
+              <div className="text-[11px] text-rose-500">Prevent dead dairy &amp; FMCG stock</div>
             </div>
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 space-y-1">
-              <span className="text-xs text-slate-500 font-bold block">Shelf &amp; Carton Inventory</span>
-              <div className="text-2xl font-black text-indigo-600">1,420 SKUs</div>
-              <div className="text-[11px] text-indigo-600 font-bold">Auto-unboxing &amp; low-stock alerts</div>
+              <span className="text-xs text-slate-500 font-bold block">Urdu Thermal + Khata</span>
+              <div className="text-2xl font-black text-indigo-600">80mm + WhatsApp</div>
+              <div className="text-[11px] text-indigo-600 font-bold">Instant slips &amp; Udhar reminders</div>
             </div>
           </div>
 
-          {/* Lower Two Columns: Recent Orders & Khata Balance */}
+          {/* Easy-to-Understand Visual Sales vs Profit Summary Diagram + Live Feed */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-2">
-            {/* Live Terminal Recent Sales */}
-            <div className="lg:col-span-7 bg-slate-50 dark:bg-slate-900/40 p-4 rounded-2xl border border-slate-200 dark:border-slate-800/80 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                  Recent POS Billing Invoices (80mm Thermal Receipts)
+            {/* Easy-to-Read Store Profit & Cash Breakdown Visual Diagram */}
+            <div className="lg:col-span-7 bg-slate-50 dark:bg-slate-900/40 p-4 rounded-2xl border border-slate-200 dark:border-slate-800/80 space-y-4">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <span className="text-xs font-black text-slate-800 dark:text-slate-200 block">
+                    Easy-to-Read Cash Flow &amp; Profit Analysis
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Simple visual breakdown: Cash Collected vs Net Profit vs Khata Udhar
+                  </span>
+                </div>
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                  آسان حساب
                 </span>
-                <span className="text-[11px] font-mono text-slate-500">Auto-Refreshed</span>
               </div>
-              <div className="space-y-2 text-xs">
-                <div className="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <span className="font-bold text-slate-900 dark:text-white block truncate">#POS-1049 • Cash Sale</span>
-                    <span className="block text-[11px] text-slate-500 truncate">Basmati Rice 5kg + Tapal Danedar Tea 900g</span>
+
+              <div className="space-y-3 text-xs">
+                <div className="space-y-1">
+                  <div className="flex justify-between font-bold">
+                    <span className="text-slate-700 dark:text-slate-300">💵 Cash &amp; Digital Sales (نقد + جیز کیش)</span>
+                    <span className="text-emerald-600 font-black">Rs. 142,500 (78%)</span>
                   </div>
-                  <div className="text-right flex-shrink-0">
-                    <span className="font-black text-emerald-600 text-sm">Rs. 3,450</span>
-                    <span className="block text-[10px] text-slate-400">2 mins ago</span>
+                  <div className="h-3 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                    <div className="h-full bg-emerald-500 rounded-full" style={{ width: '78%' }} />
                   </div>
                 </div>
 
-                <div className="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <span className="font-bold text-slate-900 dark:text-white block truncate">#POS-1048 • Khata Udhar</span>
-                    <span className="block text-[11px] text-slate-500 truncate">Tariq Khan • Dalda Cooking Oil 5L + Sugar 4kg</span>
+                <div className="space-y-1">
+                  <div className="flex justify-between font-bold">
+                    <span className="text-slate-700 dark:text-slate-300">📈 Net Profit Earned (خالص منافع)</span>
+                    <span className="text-sky-600 font-black">Rs. 44,800 (24.5%)</span>
                   </div>
-                  <div className="text-right flex-shrink-0">
-                    <span className="font-black text-amber-600 text-sm">Rs. 3,890</span>
-                    <span className="block text-[10px] text-slate-400">8 mins ago</span>
+                  <div className="h-3 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                    <div className="h-full bg-sky-500 rounded-full" style={{ width: '32%' }} />
                   </div>
                 </div>
 
-                <div className="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <span className="font-bold text-slate-900 dark:text-white block truncate">#POS-1047 • JazzCash Wallet</span>
-                    <span className="block text-[11px] text-slate-500 truncate">Olpers Milk Carton (12x1L) + Surf Excel 2kg</span>
+                <div className="space-y-1">
+                  <div className="flex justify-between font-bold">
+                    <span className="text-slate-700 dark:text-slate-300">📒 Khata Udhar Given (ادھار کھاتہ)</span>
+                    <span className="text-amber-600 font-black">Rs. 28,400 (16%)</span>
                   </div>
-                  <div className="text-right flex-shrink-0">
-                    <span className="font-black text-purple-600 text-sm">Rs. 4,620</span>
-                    <span className="block text-[10px] text-slate-400">15 mins ago</span>
+                  <div className="h-3 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                    <div className="h-full bg-amber-500 rounded-full" style={{ width: '16%' }} />
                   </div>
                 </div>
+
+                <div className="space-y-1">
+                  <div className="flex justify-between font-bold">
+                    <span className="text-slate-700 dark:text-slate-300">🔄 Customer Returns (واپسی)</span>
+                    <span className="text-rose-600 font-black">Rs. 4,200 (2%)</span>
+                  </div>
+                  <div className="h-3 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                    <div className="h-full bg-rose-500 rounded-full" style={{ width: '4%' }} />
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold text-slate-600 dark:text-slate-300">📷 Recent Inventory Scan:</span>
+                <span className="font-mono font-bold text-emerald-600 truncate">Tapal Danedar 900g • Stock +24 Pcs</span>
               </div>
             </div>
 
@@ -729,16 +640,16 @@ const LandingDashboardPage = () => {
             </p>
           </div>
 
-          {/* 3. Grocery & Retail Inventory */}
+          {/* 3. Inventory Barcode Scanner & Stock Control */}
           <div id="inventory" className="p-6 rounded-2xl bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 shadow-sm hover:shadow-md transition-all space-y-3">
             <div className="w-12 h-12 rounded-xl bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 flex items-center justify-center">
               <Package className="w-6 h-6" />
             </div>
             <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-              Inventory &amp; Stock Control
+              Inventory Barcode Scanner
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Real-time shelf stock tracking, carton-to-piece unboxing, near-expiry alerts (&lt;30 days), and built-in thermal barcode sticker generation.
+              Scan physical barcodes with USB scanner or mobile camera to add stock, verify prices, unbox cartons, and catch near-expiry items (&lt;30 days).
             </p>
           </div>
 
@@ -772,37 +683,6 @@ const LandingDashboardPage = () => {
           <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300">
             No credit card needed to begin. Pay via JazzCash, EasyPaisa, or direct bank transfer when you&apos;re ready.
           </p>
-        </div>
-
-        {/* Retail / Supermart Plan Switcher Tabs */}
-        <div className="flex flex-col items-center space-y-2 w-full">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-500 text-center">
-            Choose Your Store Format for Customized Limits &amp; Pricing:
-          </span>
-          <div className="flex overflow-x-auto no-scrollbar snap-x snap-mandatory sm:flex-wrap items-center sm:justify-center gap-1.5 p-1.5 bg-slate-100 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 w-full sm:w-auto max-w-full">
-            {[
-              { id: 'GENERAL_STORE', label: 'Grocery & Kiryana', icon: '🏬' },
-              { id: 'SUPERMARKET', label: 'Supermart & Cash & Carry', icon: '🛒' },
-              { id: 'RETAIL', label: 'General Retail Shop', icon: '🏪' },
-            ].map((p) => {
-              const active = pricingModule === p.id;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setPricingModule(p.id)}
-                  className={`px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 whitespace-nowrap flex-shrink-0 snap-start min-h-[40px] ${
-                    active
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs font-black'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <span>{p.icon}</span>
-                  <span>{p.label}</span>
-                </button>
-              );
-            })}
-          </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-8 max-w-5xl mx-auto items-stretch">
@@ -863,9 +743,9 @@ const LandingDashboardPage = () => {
             </div>
           </div>
 
-          {/* Card 2: Specialized Retail / Supermart Plan */}
+          {/* Card 2: Dedicated Supermart & Cash & Carry Plan */}
           {(() => {
-            const plan = INDUSTRY_PLANS[pricingModule] || INDUSTRY_PLANS.GENERAL_STORE;
+            const plan = SUPERMART_PLAN;
             return (
               <div className="p-5 sm:p-8 rounded-3xl bg-white dark:bg-slate-800/60 border-2 border-indigo-500/40 shadow-xl flex flex-col justify-between relative overflow-hidden">
                 <div className="space-y-4">
@@ -874,7 +754,7 @@ const LandingDashboardPage = () => {
                       {plan.urdu}
                     </span>
                     <span className="bg-indigo-500 text-white font-black text-[10px] uppercase px-2.5 py-1 rounded-full">
-                      Retail Tailored
+                      Supermart Edition
                     </span>
                   </div>
                   <h3 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
@@ -900,7 +780,7 @@ const LandingDashboardPage = () => {
 
                 <div className="pt-6">
                   <Link
-                    to={`/free-trial?industry=${plan.id}`}
+                    to="/free-trial?industry=GENERAL_STORE"
                     className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center space-x-1.5 active:scale-95 min-h-[44px]"
                   >
                     <span>Choose {plan.title}</span>

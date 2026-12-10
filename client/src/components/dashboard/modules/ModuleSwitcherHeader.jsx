@@ -5,32 +5,21 @@ import { Check } from 'lucide-react';
 export const ALL_BUSINESS_MODULES = [
   {
     id: 'SUPERMARKET',
-    label: 'Supermarket & Cash & Carry',
+    label: 'Supermart & Cash & Carry',
     urdu: 'سپر مارکیٹ و کیش اینڈ کیری',
     icon: '🛒',
-    badge: 'FMCG / Barcode',
+    badge: 'Inventory Scanner & POS',
     color: 'from-teal-500 to-emerald-600',
     border: 'border-teal-500',
     text: 'text-teal-700 dark:text-teal-400',
     bg: 'bg-teal-500/10 dark:bg-teal-950/40',
-  },
-  {
-    id: 'GENERAL_STORE',
-    label: 'Grocery & Kiryana Store',
-    urdu: 'کریانہ و جنرل اسٹور',
-    icon: '🏬',
-    badge: 'Loose KG / Khata',
-    color: 'from-emerald-500 to-green-600',
-    border: 'border-emerald-500',
-    text: 'text-emerald-700 dark:text-emerald-400',
-    bg: 'bg-emerald-500/10 dark:bg-emerald-950/40',
   },
 ];
 
 const ModuleSwitcherHeader = ({ currentModule, onSelectModule }) => {
   const { businessType, switchBusinessType } = useAuth();
   const rawId = (currentModule || businessType || localStorage.getItem('naveedpos_business_type') || 'SUPERMARKET').toUpperCase();
-  const activeId = rawId === 'GENERAL_STORE' ? 'GENERAL_STORE' : 'SUPERMARKET';
+  const activeId = 'SUPERMARKET';
 
   const handleSelect = (modId) => {
     if (onSelectModule) {
@@ -47,14 +36,14 @@ const ModuleSwitcherHeader = ({ currentModule, onSelectModule }) => {
     }
   };
 
-  const activeModObj = ALL_BUSINESS_MODULES.find((m) => m.id === activeId) || ALL_BUSINESS_MODULES[0];
+  const activeModObj = ALL_BUSINESS_MODULES[0];
 
   return (
     <div className="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="flex items-center space-x-2 flex-wrap">
           <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Active Store Workflow:
+            Active Store Business Module:
           </span>
           <span className={`text-xs font-black px-2.5 py-0.5 rounded-full ${activeModObj.bg} ${activeModObj.text} border border-current flex items-center gap-1.5`}>
             <span>{activeModObj.icon}</span>
@@ -64,12 +53,12 @@ const ModuleSwitcherHeader = ({ currentModule, onSelectModule }) => {
         </div>
 
         <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium hidden sm:inline">
-          Switch between Supermart &amp; Grocery retail workflows:
+          Inventory Barcode Scanner • Fast POS • 80mm Urdu Receipts • Smart Khata
         </span>
       </div>
 
-      {/* Retail, Grocery & Supermart Module Switcher Pills */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+      {/* Single Active Supermart & Cash & Carry Module Card */}
+      <div className="grid grid-cols-1 gap-2">
         {ALL_BUSINESS_MODULES.map((mod) => {
           const isActive = activeId === mod.id;
           return (

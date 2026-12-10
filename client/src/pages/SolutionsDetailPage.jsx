@@ -4,343 +4,124 @@ import {
   Sparkles,
   Check,
   ArrowRight,
-  ShieldCheck,
-  Layers,
-  RefreshCw,
-  Clock,
-  ChevronRight,
-  ShoppingBag,
-  Zap,
-  Tag,
-  Calendar,
-  Lock,
-  ChevronDown,
-  Phone,
-  BarChart3,
 } from 'lucide-react';
 import ThemeToggle from '../components/common/ThemeToggle';
 import { useAuth } from '../context/AuthContext';
 
-const SOLUTIONS_DATA = {
-  GENERAL_STORE: {
-    id: 'GENERAL_STORE',
-    slug: 'grocery',
-    title: 'Grocery & Kiryana POS Software',
-    urduTitle: 'کریانہ اور گروسری اسٹور سافٹ ویئر',
-    tagline: 'High-speed barcode scanner checkout, loose scales (Kg/Grams), thermal receipts & smart Khata.',
-    heroDesc:
-      'Built for neighborhood Kiryana stores, grocery marts, and daily retail counters across Pakistan. Manage fast barcode billing, loose weight items, shelf stock, and customer Udhar cleanly.',
-    icon: '🏬',
-    badge: 'Grocery & Kiryana Edition',
-    accentColor: 'from-emerald-500 to-green-600',
-    borderAccent: 'border-emerald-500/40',
-    bgAccent: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-    buttonColor:
-      'bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white',
-    categories: ['Grocery & Staples', 'Beverages & Tea', 'Dairy & Eggs', 'Snacks & Biscuits', 'Household & Detergents'],
-    features: [
-      {
-        icon: '⚡',
-        title: 'Sub-Second Barcode POS',
-        desc: 'Scan barcodes rapidly for high customer traffic at checkout with keyboard shortcuts (F2/F4).',
-      },
-      {
-        icon: '⚖️',
-        title: 'Loose Weight Scale (KG/Grams)',
-        desc: 'Sell loose sugar, rice, flour, pulses, and spices by exact weight at the billing counter.',
-      },
-      {
-        icon: '🧾',
-        title: 'Urdu 80mm Thermal Receipts',
-        desc: 'Print clean receipts in Urdu/English with shop logo, zero sales tax, and itemized totals.',
-      },
-      {
-        icon: '⏳',
-        title: 'Expiry & Low-Stock Watchdog',
-        desc: 'Automatic alerts before dairy, bread, and packaged grocery items run low or near expiry.',
-      },
-      {
-        icon: '📦',
-        title: 'Carton-to-Shelf Unboxing',
-        desc: 'Convert wholesale master cartons into individual retail shelf packs with automatic stock sync.',
-      },
-      {
-        icon: '📱',
-        title: 'Smart Khata & WhatsApp Slips',
-        desc: 'Maintain customer Udhar ledgers, credit limits, Wasooli entries, and 1-click WhatsApp reminders.',
-      },
-    ],
-    pricingTiers: [
-      {
-        id: 'grocery_starter',
-        name: 'Neighborhood Kiryana',
-        urdu: 'کریانہ و جنرل اسٹور',
-        monthly: 'Rs. 1,500',
-        yearly: 'Rs. 15,000',
-        period: '/ month',
-        badge: 'Starter Counter',
-        limits: 'Max 500 SKUs • 500 Khata Accounts',
-        features: [
-          'Fast Barcode & Search Billing',
-          'Loose Weight Scales (Kg/Grams)',
-          'Customer Khata Udhar & Wasooli Book',
-          '80mm Urdu Thermal Receipt Printing',
-        ],
-      },
-      {
-        id: 'grocery_pro',
-        name: 'Grocery & Supermart Standard',
-        urdu: 'ماڈرن گروسری اینڈ سپر مارٹ',
-        monthly: 'Rs. 3,200',
-        yearly: 'Rs. 32,000',
-        period: '/ month',
-        badge: 'Most Popular',
-        popular: true,
-        limits: 'Max 3,500 SKUs • 5,000 Khata Accounts',
-        features: [
-          'Sub-Second Barcode Scanner Checkout',
-          'Expiry Date Watchdog (<30 Days)',
-          'Carton-to-Piece Auto Unboxing',
-          'WhatsApp Digital Bills & Khata Reminders',
-          'Day-End Cash Drawer (Sham Ka Hisaab)',
-        ],
-      },
-      {
-        id: 'grocery_enterprise',
-        name: 'Mega Mart / Cash & Carry',
-        urdu: 'میگا سپر مارٹ / کیش اینڈ کیری',
-        monthly: 'Rs. 5,500',
-        yearly: 'Rs. 55,000',
-        period: '/ month',
-        badge: 'Enterprise',
-        limits: 'Unlimited SKUs • Multi-Counter',
-        features: [
-          'Multi-Cashier Counters & Role Permissions',
-          'Supplier Ledger & Purchase Orders',
-          'Barcode Sticker Generator & Printing',
-          'Priority 24/7 WhatsApp & Phone Support',
-        ],
-      },
-    ],
-  },
-  SUPERMARKET: {
-    id: 'SUPERMARKET',
-    slug: 'supermart',
-    title: 'Supermart & Cash & Carry POS Software',
-    urduTitle: 'سپر مارکیٹ اور کیش اینڈ کیری سافٹ ویئر',
-    tagline: 'High-volume counter billing, barcode label generation, inventory control, and Urdu thermal slips.',
-    heroDesc:
-      'Engineered for busy supermarkets, departmental marts, and mini-marts in Pakistan. Speed up checkout lanes, track every SKU in real time, and reconcile daily cash drawer balances effortlessly.',
-    icon: '🛒',
-    badge: 'Supermart Edition',
-    accentColor: 'from-teal-500 to-emerald-600',
-    borderAccent: 'border-teal-500/40',
-    bgAccent: 'bg-teal-500/10 text-teal-600 dark:text-teal-400',
-    buttonColor:
-      'bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white',
-    categories: ['Aata, Rice & Grains', 'Cooking Oil & Ghee', 'Dairy & Bakery', 'Beverages & Tea', 'Personal & Home Care'],
-    features: [
-      {
-        icon: '⚡',
-        title: 'Multi-Lane Barcode Billing',
-        desc: 'Sub-second USB/laser barcode scanning with instant item lookup and zero checkout lag.',
-      },
-      {
-        icon: '🏷️',
-        title: 'Built-In Barcode Sticker Studio',
-        desc: 'Generate and print retail barcode labels for unbranded packs, dry fruits, and shelf items.',
-      },
-      {
-        icon: '🧾',
-        title: '80mm Urdu & English Receipts',
-        desc: 'Clean thermal receipts with store header, bilingual item lines, discounts, and Khata balance.',
-      },
-      {
-        icon: '📦',
-        title: 'Real-Time Shelf & Carton Stock',
-        desc: 'Track unit and carton inventory with automated low-stock and near-expiry alerts.',
-      },
-      {
-        icon: '📒',
-        title: 'Smart Customer Khata & Limits',
-        desc: 'Record Udhar sales, set customer credit thresholds, and collect partial Wasooli payments.',
-      },
-      {
-        icon: '💵',
-        title: 'Pakistani Banknote Cash Audit',
-        desc: 'Count drawer notes (Rs. 5000 to Rs. 10) at day-end to match cash sales and store expenses.',
-      },
-    ],
-    pricingTiers: [
-      {
-        id: 'supermart_starter',
-        name: 'Mini-Mart Counter',
-        urdu: 'منی مارٹ کاؤنٹر پیکج',
-        monthly: 'Rs. 2,000',
-        yearly: 'Rs. 20,000',
-        period: '/ month',
-        badge: 'Starter',
-        limits: 'Max 1,000 SKUs • 1,000 Khata Accounts',
-        features: [
-          'USB & Camera Barcode Billing',
-          '80mm Thermal Receipt Printing',
-          'Inventory & Low-Stock Alerts',
-          'Customer Khata & Wasooli Book',
-        ],
-      },
-      {
-        id: 'supermart_pro',
-        name: 'Supermart Pro',
-        urdu: 'سپر مارٹ پرو پیکج',
-        monthly: 'Rs. 3,800',
-        yearly: 'Rs. 38,000',
-        period: '/ month',
-        badge: 'Most Popular',
-        popular: true,
-        limits: 'Max 5,000 SKUs • 10,000 Khata Accounts',
-        features: [
-          'High-Speed Barcode POS Terminal',
-          'Barcode Sticker Generator & Printing',
-          '30-Day Near-Expiry Watchdog',
-          'WhatsApp Receipt & Khata Reminders',
-          'Day-End Cash Drawer Audit',
-        ],
-      },
-      {
-        id: 'supermart_enterprise',
-        name: 'Cash & Carry Enterprise',
-        urdu: 'کیش اینڈ کیری انٹرپرائز',
-        monthly: 'Rs. 5,500',
-        yearly: 'Rs. 55,000',
-        period: '/ month',
-        badge: 'Enterprise',
-        limits: 'Unlimited SKUs • Multi-Staff',
-        features: [
-          'Multi-Cashier Staff Role Access',
-          'Supplier Accounts & Expense Tracking',
-          'Offline-First Billing & Sync',
-          'Priority 24/7 Support',
-        ],
-      },
-    ],
-  },
-  RETAIL: {
-    id: 'GENERAL_STORE',
-    slug: 'retail',
-    title: 'General Retail Shop POS Software',
-    urduTitle: 'جنرل ریٹیل شاپ سافٹ ویئر',
-    tagline: 'Simple billing, barcode scanning, thermal receipt printing, inventory control & customer Khata.',
-    heroDesc:
-      'Designed for Pakistani retail shops looking to replace paper registers with an easy, fast, offline-resilient POS & Khata system in under 60 seconds.',
-    icon: '🏪',
-    badge: 'Retail Edition',
-    accentColor: 'from-cyan-500 to-teal-600',
-    borderAccent: 'border-cyan-500/40',
-    bgAccent: 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400',
-    buttonColor:
-      'bg-gradient-to-r from-cyan-600 to-teal-600 hover:from-cyan-500 hover:to-teal-500 text-white',
-    categories: ['Everyday Essentials', 'Packaged Goods', 'Beverages & Snacks', 'Household Supplies', 'General Retail'],
-    features: [
-      {
-        icon: '⚡',
-        title: '1-Click POS Counter Billing',
-        desc: 'Bill customers in seconds using barcode scanner, SKU search, or quick product tiles.',
-      },
-      {
-        icon: '🧾',
-        title: '80mm Thermal Slip & WhatsApp',
-        desc: 'Print thermal paper receipts or send crisp digital bills directly via WhatsApp.',
-      },
-      {
-        icon: '📦',
-        title: 'Live Stock & Margin Tracking',
-        desc: 'Monitor purchase cost, retail price, profit per item, and low-stock reorder alerts.',
-      },
-      {
-        icon: '📒',
-        title: 'Digital Khata Udhar Ledger',
-        desc: 'Keep every credit sale and payment recovery synced safely in the cloud.',
-      },
-      {
-        icon: '🔄',
-        title: 'Easy Returns & Exchanges',
-        desc: 'Handle customer returns cleanly with automatic stock restoration and drawer adjustment.',
-      },
-      {
-        icon: '📊',
-        title: 'Daily Profit & Cash Reports',
-        desc: 'View today, weekly, and monthly revenue, expenses, and net profit at a glance.',
-      },
-    ],
-    pricingTiers: [
-      {
-        id: 'retail_starter',
-        name: 'Retail Starter',
-        urdu: 'ریٹیل اسٹارٹر پیکج',
-        monthly: 'Rs. 1,500',
-        yearly: 'Rs. 15,000',
-        period: '/ month',
-        badge: 'Starter',
-        limits: 'Max 500 SKUs • Single Counter',
-        features: [
-          'POS Billing & Barcode Scanning',
-          '80mm Thermal Receipt Printing',
-          'Inventory & Low-Stock Tracking',
-          'Customer Khata Ledger',
-        ],
-      },
-      {
-        id: 'retail_pro',
-        name: 'Retail Growth Pro',
-        urdu: 'ریٹیل گروتھ پرو',
-        monthly: 'Rs. 3,000',
-        yearly: 'Rs. 30,000',
-        period: '/ month',
-        badge: 'Most Popular',
-        popular: true,
-        limits: 'Max 3,000 SKUs • 5,000 Customers',
-        features: [
-          'Barcode Sticker Generator',
-          'WhatsApp Bill & Khata Slips',
-          'Sales Returns & Expense Ledger',
-          'Day-End Cash Drawer Audit',
-        ],
-      },
-      {
-        id: 'retail_enterprise',
-        name: 'Retail Multi-Counter',
-        urdu: 'ریٹیل ملٹی کاؤنٹر',
-        monthly: 'Rs. 5,500',
-        yearly: 'Rs. 55,000',
-        period: '/ month',
-        badge: 'Enterprise',
-        limits: 'Unlimited SKUs • Multi-Cashier',
-        features: [
-          'Cashier & Manager Role Controls',
-          'Supplier Purchases & Payables',
-          'Offline Sync & Cloud Backups',
-          'Priority 24/7 Support',
-        ],
-      },
-    ],
-  },
-};
-
-const normalizeIndustryKey = (param) => {
-  const raw = (param || '').toLowerCase().trim();
-  if (raw.includes('supermart')) return 'SUPERMARKET';
-  if (raw.includes('retail')) return 'RETAIL';
-  return 'GENERAL_STORE';
+const SUPERMART_SOLUTION = {
+  id: 'GENERAL_STORE',
+  slug: 'supermart',
+  title: 'Supermart & Cash & Carry POS Software',
+  urduTitle: 'سپر مارکیٹ اور کیش اینڈ کیری سافٹ ویئر',
+  tagline:
+    'Inventory barcode scanner, sub-second POS billing, loose KG & carton unboxing, 80mm Urdu thermal slips & smart Khata.',
+  heroDesc:
+    'Engineered exclusively for Pakistani supermarkets and cash & carry stores. Scan inventory with USB or camera, catch near-expiry stock early, speed through checkout counters, and track customer Khata effortlessly.',
+  icon: '🛒',
+  badge: 'Supermart & Cash & Carry',
+  buttonColor:
+    'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white',
+  categories: [
+    'Grocery & Staples',
+    'Beverages & Tea',
+    'Dairy & Bakery',
+    'Snacks & Biscuits',
+    'Cooking Oil & Ghee',
+    'Household & Detergents',
+  ],
+  features: [
+    {
+      icon: '📷',
+      title: 'USB & Camera Inventory Barcode Scanner',
+      desc: 'Scan physical barcodes via USB scanner or mobile camera to add new items, verify shelf prices, or restock in 1 click.',
+    },
+    {
+      icon: '⚡',
+      title: 'Sub-Second POS Counter Billing',
+      desc: 'Lightning-fast checkout with barcode scanning, F2/F4 shortcuts, and loose KG/gram fractional weight billing.',
+    },
+    {
+      icon: '🧾',
+      title: '80mm Urdu & English Thermal Receipts',
+      desc: 'Print crisp bilingual thermal receipts with shop header, item breakdown, and 1-click WhatsApp digital bills.',
+    },
+    {
+      icon: '⏳',
+      title: 'Expiry & Low-Stock Watchdog',
+      desc: 'Live alerts for dairy, bakery, and FMCG stock nearing expiry (<30 days) or falling below minimum shelf threshold.',
+    },
+    {
+      icon: '📦',
+      title: 'Carton-to-Shelf Auto Unboxing',
+      desc: 'Manage wholesale master cartons and convert cartons into shelf units with real-time stock sync.',
+    },
+    {
+      icon: '📒',
+      title: 'Smart Khata & Day-End Cash Audit',
+      desc: 'Track customer Udhar limits, collect Wasooli, and balance drawer cash down to Rs. 10 notes.',
+    },
+  ],
+  pricingTiers: [
+    {
+      id: 'supermart_starter',
+      name: 'Supermart Starter',
+      urdu: 'سپر مارٹ اسٹارٹر پیکج',
+      monthly: 'Rs. 2,000',
+      yearly: 'Rs. 20,000',
+      period: '/ month',
+      badge: 'Starter Counter',
+      limits: 'Max 1,000 SKUs • 1,000 Khata Accounts',
+      features: [
+        'Inventory Barcode & Camera Scanner',
+        'Fast POS Billing & Loose KG Scales',
+        '80mm Urdu Thermal Receipt Printing',
+        'Customer Khata & Wasooli Book',
+      ],
+    },
+    {
+      id: 'supermart_pro',
+      name: 'Supermart & Cash & Carry Pro',
+      urdu: 'سپر مارکیٹ اینڈ کیش اینڈ کیری پرو',
+      monthly: 'Rs. 4,500',
+      yearly: 'Rs. 45,000',
+      period: '/ month',
+      badge: 'Most Popular',
+      popular: true,
+      limits: 'Max 5,000 SKUs • 10,000 Khata Accounts',
+      features: [
+        'USB & Camera Inventory Scanner + Stock Sync',
+        'Barcode Sticker Generator & Printing',
+        '30-Day Near-Expiry Watchdog Alerts',
+        'Carton-to-Piece Auto Unboxing',
+        'WhatsApp Receipts & Day-End Cash Audit',
+      ],
+    },
+    {
+      id: 'supermart_enterprise',
+      name: 'Cash & Carry Enterprise',
+      urdu: 'کیش اینڈ کیری انٹرپرائز',
+      monthly: 'Rs. 5,500',
+      yearly: 'Rs. 55,000',
+      period: '/ month',
+      badge: 'Enterprise',
+      limits: 'Unlimited SKUs • Multi-Counter Counters',
+      features: [
+        'Multi-Cashier Staff Role Permissions',
+        'Supplier Purchases & Expense Tracking',
+        'Offline-First Billing & Cloud Sync',
+        'Priority 24/7 WhatsApp & Phone Support',
+      ],
+    },
+  ],
 };
 
 export default function SolutionsDetailPage() {
-  const { industry } = useParams();
+  useParams();
   const navigate = useNavigate();
   const { isAuthenticated, isSuperAdmin, isImpersonating } = useAuth();
-  const [billingCycle, setBillingCycle] = useState('monthly'); // 'monthly' | 'yearly'
+  const [billingCycle, setBillingCycle] = useState('monthly');
 
-  const activeKey = normalizeIndustryKey(industry);
-  const data = SOLUTIONS_DATA[activeKey] || SOLUTIONS_DATA.GENERAL_STORE;
+  const data = SUPERMART_SOLUTION;
 
   const handleLaunchTrial = (planId = null) => {
     navigate(`/free-trial?industry=${data.id}${planId ? `&plan=${planId}` : ''}`);
@@ -361,26 +142,13 @@ export default function SolutionsDetailPage() {
               Naveed<span className="text-emerald-500">POS</span>
             </span>
             <span className="hidden sm:inline-flex px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 rounded-full whitespace-nowrap">
-              Retail &amp; Supermart SaaS
+              Supermart &amp; Cash &amp; Carry
             </span>
           </Link>
 
-          {/* Retail / Grocery / Supermart Switcher Pills */}
-          <div className="hidden lg:flex items-center space-x-2 p-1 bg-slate-100 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 text-xs font-bold">
-            {Object.values(SOLUTIONS_DATA).map((sol) => (
-              <Link
-                key={sol.slug}
-                to={`/solutions/${sol.slug}`}
-                className={`px-3 py-1.5 rounded-xl transition flex items-center space-x-1.5 ${
-                  sol.slug === data.slug
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-black'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <span>{sol.icon}</span>
-                <span>{sol.badge.split(' ')[0]}</span>
-              </Link>
-            ))}
+          <div className="hidden lg:flex items-center space-x-2 px-3 py-1.5 bg-emerald-500/10 dark:bg-emerald-950/50 rounded-2xl border border-emerald-500/20 text-xs font-black text-emerald-700 dark:text-emerald-300">
+            <span>{data.icon}</span>
+            <span>{data.badge}</span>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-3 flex-shrink-0">
@@ -412,24 +180,6 @@ export default function SolutionsDetailPage() {
             )}
           </div>
         </div>
-
-        {/* Mobile / Tablet Horizontal Retail Switcher Bar */}
-        <div className="lg:hidden bg-white/95 dark:bg-slate-900/95 border-t border-slate-200/80 dark:border-slate-800 px-3 py-2 flex items-center overflow-x-auto no-scrollbar gap-1.5 max-w-full">
-          {Object.values(SOLUTIONS_DATA).map((sol) => (
-            <Link
-              key={sol.slug}
-              to={`/solutions/${sol.slug}`}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 flex-shrink-0 whitespace-nowrap min-h-[36px] ${
-                sol.slug === data.slug
-                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 font-black shadow-xs ring-1 ring-emerald-500'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <span>{sol.icon}</span>
-              <span>{sol.badge.split(' ')[0]}</span>
-            </Link>
-          ))}
-        </div>
       </header>
 
       {/* Hero Section */}
@@ -439,7 +189,7 @@ export default function SolutionsDetailPage() {
             <span className="text-lg">{data.icon}</span>
             <span className="font-extrabold text-slate-800 dark:text-slate-200">{data.badge}</span>
             <span className="text-slate-400">•</span>
-            <span className="text-emerald-600 dark:text-emerald-400 font-bold">100% Pakistani Retail &amp; Supermart Ready</span>
+            <span className="text-emerald-600 dark:text-emerald-400 font-bold">100% Pakistani Supermart Ready</span>
           </div>
 
           <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-slate-900 dark:text-white tracking-tight leading-tight">
@@ -454,8 +204,7 @@ export default function SolutionsDetailPage() {
             {data.heroDesc}
           </p>
 
-          {/* Quick Categories Bar */}
-          {Array.isArray(data?.categories) && data.categories.length > 0 && (
+          {Array.isArray(data.categories) && (
             <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Presets:</span>
               {data.categories.map((c) => (
@@ -469,7 +218,6 @@ export default function SolutionsDetailPage() {
             </div>
           )}
 
-          {/* CTAs */}
           <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-3">
             <button
               onClick={() => handleLaunchTrial()}
@@ -484,7 +232,7 @@ export default function SolutionsDetailPage() {
               to="/showcase"
               className="w-full sm:w-auto px-5 py-3.5 rounded-xl font-bold text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center justify-center space-x-1.5"
             >
-              <span>Explore Interactive Live Demo</span>
+              <span>Explore Live Showcase</span>
             </Link>
           </div>
         </div>
@@ -494,18 +242,18 @@ export default function SolutionsDetailPage() {
       <section className="py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
         <div className="text-center space-y-2">
           <span className="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-            Purpose-Built Retail &amp; Grocery Engineering
+            Latest Supermart &amp; Cash &amp; Carry Features
           </span>
           <h2 className="text-2xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tight">
-            Core POS, Barcode, Stock &amp; Khata Features
+            Inventory Scanner, POS, Stock &amp; Khata Built In
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-400 max-w-2xl mx-auto">
-            Everything your counters need to speed up billing, print 80mm thermal receipts, prevent stock leakage, and manage customer Khata.
+            Everything your counters need to scan inventory rapidly, print 80mm thermal receipts, prevent stock leakage, and manage customer Khata.
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {(data?.features || []).map((feat, idx) => (
+          {data.features.map((feat, idx) => (
             <div
               key={idx}
               className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm hover:shadow-md transition space-y-3 relative overflow-hidden"
@@ -530,13 +278,12 @@ export default function SolutionsDetailPage() {
               PKR Subscription Plans
             </span>
             <h2 className="text-2xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tight">
-              Honest, Transparent Pricing for {data.title.split(' ')[0]} Stores
+              Honest, Transparent Pricing for Supermart &amp; Cash &amp; Carry
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-400">
               Pay via JazzCash, EasyPaisa, or direct bank transfer. No hidden setup fees.
             </p>
 
-            {/* Monthly / Yearly Toggle */}
             <div className="pt-2 flex items-center justify-center space-x-2">
               <button
                 type="button"
@@ -567,7 +314,7 @@ export default function SolutionsDetailPage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8 max-w-6xl mx-auto items-stretch">
-            {(data?.pricingTiers || data?.plans || []).map((tier) => {
+            {data.pricingTiers.map((tier) => {
               const price = billingCycle === 'yearly' ? tier.yearly : tier.monthly;
               const period = billingCycle === 'yearly' ? '/ year' : '/ month';
               return (
@@ -612,7 +359,7 @@ export default function SolutionsDetailPage() {
                     </p>
 
                     <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2 text-xs font-medium text-slate-700 dark:text-slate-300">
-                      {(tier?.features || []).map((feat, fIdx) => (
+                      {tier.features.map((feat, fIdx) => (
                         <div key={fIdx} className="flex items-center space-x-2">
                           <Check className="w-4 h-4 text-emerald-500 flex-shrink-0" />
                           <span>{feat}</span>
@@ -645,10 +392,10 @@ export default function SolutionsDetailPage() {
       <section className="py-16 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-6">
         <div className="bg-gradient-to-r from-brand-600 to-indigo-700 text-white rounded-3xl p-8 sm:p-12 shadow-2xl space-y-4">
           <h2 className="text-2xl sm:text-4xl font-black tracking-tight">
-            Ready to upgrade your {data.title.split(' ')[0]} store?
+            Ready to upgrade your Supermart &amp; Cash &amp; Carry store?
           </h2>
           <p className="text-sm sm:text-base text-brand-100 max-w-2xl mx-auto">
-            Get complete setup in 60 seconds with fast barcode billing, 80mm thermal receipt printing, inventory/stock control, and customer Khata.
+            Get complete setup in 60 seconds with inventory barcode scanning, fast POS billing, 80mm thermal receipts, and customer Khata.
           </p>
           <div className="pt-4">
             <button

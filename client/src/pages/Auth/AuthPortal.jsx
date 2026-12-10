@@ -135,46 +135,32 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
   });
 
   const businessModuleDetails = {
-    GENERAL_STORE: {
-      id: 'GENERAL_STORE',
-      label: 'Grocery & Kiryana Store',
-      urdu: 'کریانہ اور جنرل اسٹور',
-      icon: '🏬',
-      tagline: 'Fast Barcode POS • Thermal Receipts & Smart Khata',
-      urduTagline: 'بارکوڈ اسکیننگ، تھرمل رسید، اسٹاک کنٹرول اور کسٹمر کھاتہ',
-      features: [
-        { title: 'Fast Barcode Billing', desc: 'Sub-second USB/camera barcode checkout & F2/F4 shortcuts.' },
-        { title: '80mm Thermal Receipts', desc: 'Urdu/English printed receipts & 1-click WhatsApp bills.' },
-        { title: 'Inventory & Expiry Alerts', desc: 'Real-time shelf stock, loose KG scales & 30-day expiry warnings.' },
-        { title: 'Smart Customer Khata', desc: 'Track customer Udhar, credit limits & Wasooli recovery slips.' },
-      ],
-    },
     SUPERMARKET: {
       id: 'SUPERMARKET',
       label: 'Supermart & Cash & Carry',
       urdu: 'سپر مارکیٹ اور کیش اینڈ کیری',
       icon: '🛒',
-      tagline: 'High-Speed Supermart POS • Inventory & Khata',
-      urduTagline: 'تیز رفتار کاؤنٹر بلنگ، بارکوڈ لیبلز، کارٹن اسٹاک اور یومیہ حساب',
+      tagline: 'Supermart POS • Inventory Scanner, Thermal Slips & Khata',
+      urduTagline: 'انوینٹری بارکوڈ اسکینر، تیز کاؤنٹر بلنگ، ایکسپائری واچ ڈاگ اور اسمارٹ کھاتہ',
       features: [
-        { title: 'Sub-Second POS Billing', desc: 'High-volume counter billing with instant barcode & search.' },
-        { title: 'Thermal Receipt Printing', desc: 'Clean 80mm thermal invoices with shop logo and Urdu terms.' },
-        { title: 'Stock & Carton Control', desc: 'Split master cartons into shelf pieces with low-stock alerts.' },
-        { title: 'Customer Khata & Audit', desc: 'Manage Udhar accounts & daily Pakistani banknote cash audit.' },
+        { title: 'Inventory Barcode Scanner', desc: 'Scan barcodes with USB or phone camera to add & restock in 1 click.' },
+        { title: 'Sub-Second POS Billing', desc: 'Fast checkout with F2/F4 shortcuts & loose KG/gram weight scales.' },
+        { title: '80mm Urdu Thermal Receipts', desc: 'Instant Urdu/English receipts & 1-click WhatsApp customer bills.' },
+        { title: 'Smart Khata & Cash Audit', desc: 'Manage customer Udhar limits, Wasooli & day-end drawer tally.' },
       ],
     },
-    RETAIL: {
-      id: 'RETAIL',
-      label: 'General Retail Shop',
-      urdu: 'جنرل ریٹیل اسٹور',
-      icon: '🏪',
-      tagline: 'Retail Store POS • Billing, Stock & Customer Khata',
-      urduTagline: 'ریٹیل بلنگ، اسٹاک مینجمنٹ، تھرمل پرنٹنگ اور ادھار کھاتہ',
+    GENERAL_STORE: {
+      id: 'GENERAL_STORE',
+      label: 'Supermart & Cash & Carry',
+      urdu: 'سپر مارکیٹ اور کیش اینڈ کیری',
+      icon: '🛒',
+      tagline: 'Supermart POS • Inventory Scanner, Thermal Slips & Khata',
+      urduTagline: 'انوینٹری بارکوڈ اسکینر، تیز کاؤنٹر بلنگ، ایکسپائری واچ ڈاگ اور اسمارٹ کھاتہ',
       features: [
-        { title: 'Rapid POS Counter', desc: 'Fast checkout for Cash, JazzCash, EasyPaisa, Bank & Khata.' },
-        { title: 'Thermal Slip Printing', desc: 'Instant 80mm thermal receipts & WhatsApp bill sharing.' },
-        { title: 'Live Stock & Barcodes', desc: 'Generate barcode labels and monitor stock levels in real time.' },
-        { title: 'Khata & Day-End Cash', desc: 'Complete Udhar ledger and Sham Ka Hisaab cash drawer tally.' },
+        { title: 'Inventory Barcode Scanner', desc: 'Scan barcodes with USB or phone camera to add & restock in 1 click.' },
+        { title: 'Sub-Second POS Billing', desc: 'Fast checkout with F2/F4 shortcuts & loose KG/gram weight scales.' },
+        { title: '80mm Urdu Thermal Receipts', desc: 'Instant Urdu/English receipts & 1-click WhatsApp customer bills.' },
+        { title: 'Smart Khata & Cash Audit', desc: 'Manage customer Udhar limits, Wasooli & day-end drawer tally.' },
       ],
     },
   };
@@ -1308,31 +1294,21 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                       </span>
                     </div>
                   ) : (
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <label htmlFor="businessCategorySelect" className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
-                          Business Category <span className="text-rose-500">*</span>
-                        </label>
-                        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold" dir="rtl">
-                          {businessModuleDetails[selectedBusinessModule]?.urdu}
-                        </span>
-                      </div>
-                      <div className="relative">
-                        <select
-                          id="businessCategorySelect"
-                          dir="ltr"
-                          value={selectedBusinessModule}
-                          onChange={(e) => setSelectedBusinessModule(e.target.value)}
-                          className="w-full px-3 py-2 text-xs font-bold rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer appearance-none pr-9 truncate"
-                        >
-                          <option value="GENERAL_STORE">🏬 Grocery &amp; Kiryana Store</option>
-                          <option value="SUPERMARKET">🛒 Supermart &amp; Cash &amp; Carry</option>
-                          <option value="RETAIL">🏪 General Retail Shop</option>
-                        </select>
-                        <div className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-slate-400">
-                          <Building2 className="w-3.5 h-3.5" />
+                    <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/80 text-emerald-900 dark:text-emerald-200 flex items-center justify-between shadow-xs">
+                      <div className="flex items-center space-x-2.5 min-w-0">
+                        <span className="text-xl flex-shrink-0">🛒</span>
+                        <div className="min-w-0">
+                          <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block leading-tight">
+                            Active Store Solution
+                          </span>
+                          <span className="text-xs font-black truncate block">
+                            Supermart &amp; Cash &amp; Carry (سپر مارکیٹ اور کیش اینڈ کیری)
+                          </span>
                         </div>
                       </div>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white shadow-xs flex-shrink-0">
+                        Ready
+                      </span>
                     </div>
                   )}
 
@@ -1351,7 +1327,7 @@ const AuthPortal = ({ defaultTab = 'login', isPrivateAdminRoute = false }) => {
                           type="text"
                           value={shopName}
                           onChange={(e) => setShopName(e.target.value)}
-                          placeholder="e.g. Al-Madina Supermart, Bismillah Kiryana"
+                          placeholder="e.g. Al-Madina Supermart & Cash & Carry"
                           required
                           className="w-full pl-8 pr-2.5 py-2 bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 focus:border-emerald-500 dark:focus:border-cyan-400 focus:ring-1 focus:ring-emerald-500 dark:focus:ring-cyan-400 rounded-xl text-xs sm:text-sm font-medium outline-none transition min-h-[40px]"
                         />
